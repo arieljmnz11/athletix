@@ -273,9 +273,9 @@ def estado_actual(df, hoy=None):
     if acwr > UMBRAL_RIESGO:                                                       # Sobrecarga aguda respecto a la base
         estado = "ALTO RIESGO DE LESIÓN"                                           # Zona roja de la literatura (Gabbett)
     elif acwr > UMBRAL_OPTIMO_ALTO:                                                # Franja intermedia de vigilancia
-        estado = "PRECAUCIÓN (carga en ascenso)"                                   # Aviso previo a la zona de riesgo
+        estado = "PRECAUCIÓN, CARGA EN ASCENSO"                                    # Aviso previo a la zona de riesgo
     elif acwr < UMBRAL_OPTIMO_BAJO:                                                # Estímulo por debajo de lo necesario
-        estado = "CARGA BAJA (desentrenamiento)"                                   # Pérdida progresiva de condición
+        estado = "CARGA BAJA, DESENTRENAMIENTO"                                    # Pérdida progresiva de condición
     else:                                                                          # Franja recomendada 0.8 - 1.3
         estado = "ESTADO ÓPTIMO"                                                   # Zona segura de progresión
 

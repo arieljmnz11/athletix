@@ -1,10 +1,19 @@
 # Estado del trabajo
 
-Actualizado el 04/12/2026, al migrar a otra laptop. Complementa a CLAUDE.md y al README,
+Actualizado el 04/12/2026, ya en la laptop nueva. Complementa a CLAUDE.md y al README,
 no los repite.
 
-## 1. Qué se hizo en la última sesión, todo terminado y commiteado
+## 1. Qué se hizo, todo terminado y commiteado
 
+- 04/12/2026, primera sesión en la laptop nueva:
+  - La potencia estimada en ciclismo salió de la etapa 1 y pasó a Aparcado en CLAUDE.md.
+  - Los errores de Pulso manual, de la sincronización y del Coach AI ya no muestran el
+    error técnico. En pantalla dicen qué falló y qué hacer, y el detalle completo va a la
+    terminal con `logging`, o a los registros de Manage app en la nube. La sincronización
+    distingue credenciales, exceso de peticiones y Strava caído.
+  - Los textos de la interfaz quedaron sin dos puntos ni paréntesis, salvo las excepciones
+    del punto 3. El script que baja la vista al chat ahora busca la caja por "Por ejemplo,
+    ¿qué entreno", porque antes la buscaba por "Ej:".
 - Tanda de arreglos de octubre: verificador por marcas reales, gráfico de progresión,
   contexto del agente con volumen por deporte y margen como rango, `guardar_ajustes`
   con upsert.
@@ -20,8 +29,8 @@ no los repite.
 
 ## 2. Pendiente, en orden de prioridad
 
-1. **Arreglar los tres mensajes de error de Pulso manual y los textos con dos puntos o
-   paréntesis**, ver el punto 4. Decidido, falta que Ariel apruebe la redacción.
+1. **Decidir los tres fallos silenciosos del punto 4.** Ariel los está consultando en el
+   chat de decisiones.
 2. **Etapa 1, Series de Strava.** Ariel decide el diseño aparte, no empezarla sin él. Al
    diseñarla, tener en cuenta que si los mejores esfuerzos también se traen solo de las
    carreras recientes, el verificador no los tendrá para las marcas viejas. Hoy su mejor
@@ -34,18 +43,26 @@ no los repite.
   Ariel: "Repite la pregunta ¿Qué ritmo me estimas para un 10 km?. La respuesta debería
   llevar el tiempo, el ritmo y el margen dentro de la frase, sin paréntesis."
 - Ariel hace los commits. Claude solo da el Summary y la Description.
+- Excepciones a la regla de dos puntos y paréntesis, aprobadas el 04/12/2026:
+  - los tiempos y ritmos como 5:09 min/km o 01:05:30;
+  - los recuadros de los gráficos al pasar el ratón, del tipo "FC: 150 ppm";
+  - los encabezados de tabla con unidades, como "Ritmo (min/km)". El código usa esos
+    nombres como claves de columna en unos 20 sitios de `backend.py` y `modelo.py`, así
+    que se revisan en la etapa 4 de limpieza.
+- La ayuda del TRIMP ya no explica que no alimenta la columna Carga. Ariel quitó esa frase.
 
 ## 4. Problemas conocidos sin resolver
 
-- **Errores con texto técnico en Pulso manual.** "No se pudo guardar la serie", "borrar" y
-  "mover" pegan después de dos puntos el error crudo de Supabase. Están en
-  `guardar_fc_manual`, `borrar_fc_manual` y `reasignar_fc_manual` de `data_loader.py`.
-- **Textos que rompen la regla de la interfaz**, sin dos puntos ni paréntesis:
-  - En Pulso manual:
-    - el aviso "No se reconoció ninguna muestra" lleva "(HH:MM:SS o MM:SS)";
-    - el pie del gráfico dice "Serie guardada: 52min cubiertos";
-    - las ayudas de FC media y TRIMP usan dos puntos.
-  - En la sincronización, el mensaje de error de Strava lleva el código entre paréntesis.
+- **Tres fallos silenciosos, pendientes de decisión:**
+  - El diario de estado dice "Estado registrado." aunque la escritura falle, porque
+    `agente.registrar_estado` descarta el error. La propuesta es avisar del fallo y mandar
+    el detalle a la terminal.
+  - `guardar_historial`, `borrar_historial`, `guardar_ajustes`, `leer_ajustes` y
+    `leer_fc_manual` descartan el error sin dejar rastro. Si falla la lectura del pulso
+    manual, la carga se calcula sin él y nadie se entera. La propuesta es dejar el
+    detalle en la terminal sin cambiar la pantalla.
+  - Los fallos de la sincronización salen en azul con `st.info`, igual que "Sin cambios".
+    La propuesta es mostrarlos en rojo.
 - **`fc_maxima` con picos imposibles.** Cuatro actividades traen de Strava una FC máxima
   de 200 a 204, por encima de los 199 medidos, probablemente del sensor. Las fechas son
   22/02, 31/03 y 30/04/2026 y 01/06/2023. Athletix no usa esa columna para las zonas, así
@@ -57,6 +74,8 @@ no los repite.
 
 ## 5. Para levantar y probar en la laptop nueva
 
+- El 04/12/2026 la app arrancó bien en la laptop nueva con Python 3.14.10 del `.venv`, y
+  las siete pestañas cargaron sin errores.
 - La instalación y el `.env` están en el README. El `.env` no va en git y hay que
   copiarlo a mano. Conviene usar Python 3.14, la versión con la que se fijaron las
   dependencias.

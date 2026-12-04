@@ -9,6 +9,7 @@ El resultado se persiste en Supabase (antes en un CSV local), actuando como
 capa de almacenamiento que sobrevive a los reinicios del entorno en la nube.
 """
 import os                                     # Acceso a variables de entorno
+import logging
 import pandas as pd                           # Manejo de datos tabulares
 import re
 import numpy as np
@@ -20,6 +21,9 @@ from dotenv import load_dotenv                # Carga del archivo .env local
 from supabase import create_client, Client    # Cliente de la base de datos en la nube
 
 load_dotenv()  # Lee el .env local; en la nube no hace nada (las llaves ya están en Secrets)
+
+# El detalle técnico de cada fallo va a la terminal y a la pantalla solo llega qué hacer.
+logger = logging.getLogger(__name__)
 
 RUTA_CSV = "actividades_strava.csv"  # CSV histórico exportado de Strava (se queda en el repo)
 MAX_PAGINAS_STRAVA = 50              # Tope de seguridad, unas 10 000 actividades de 200 en 200
@@ -243,8 +247,10 @@ def guardar_fc_manual(fecha_actividad, serie):
             registros, on_conflict="fecha_actividad,tiempo_s"
         ).execute()
         return len(registros), f"Se guardaron {len(registros)} muestras de pulso."
-    except Exception as error:
-        return 0, f"No se pudo guardar la serie: {error}"
+    except Exception:
+        logger.exception("No se pudo guardar la serie de pulso de %s", fecha_actividad)
+        return 0, ("No se pudo guardar la serie. Revisa tu conexión y vuelve a pulsar Guardar serie, "
+                   "el texto pegado sigue en el cuadro.")
 
 def leer_fc_manual(fecha_actividad=None):
     """Recupera las muestras de pulso cargadas a mano, de una actividad o de todas.
@@ -284,8 +290,9 @@ def borrar_fc_manual(fecha_actividad):
         ).execute()
         borradas = len(respuesta.data or [])
         return borradas, f"Se eliminaron {borradas} muestras de {config.fecha_hora_corta(fecha_actividad)}."
-    except Exception as error:
-        return 0, f"No se pudo borrar la serie: {error}"
+    except Exception:
+        logger.exception("No se pudo borrar la serie de pulso de %s", fecha_actividad)
+        return 0, "No se pudo borrar la serie y sigue guardada. Revisa tu conexión y vuelve a intentarlo."
 
 def resumen_fc_manual():
     """Devuelve FC media ponderada, FC máxima, muestras y duración por actividad con serie cargada."""
@@ -391,8 +398,9 @@ def reasignar_fc_manual(clave_vieja, clave_nueva):
         if not movidas:
             return 0, "No se encontró la serie, puede que ya se haya movido o borrado."
         return movidas, f"Se movieron {movidas} muestras de pulso a la actividad elegida."
-    except Exception as error:
-        return 0, f"No se pudo mover la serie: {error}"
+    except Exception:
+        logger.exception("No se pudo mover la serie de pulso de %s a %s", clave_vieja, clave_nueva)
+        return 0, "No se pudo mover la serie y sigue donde estaba. Revisa tu conexión y vuelve a intentarlo."
 
 def listar_actividades_sin_fc(datos=None):
     """Lista las actividades sincronizadas sin pulso, para saber dónde cargar la serie.
@@ -478,6 +486,22 @@ def _planificar_sincronizacion(registros, guardadas):
     bajas = [strava_id for strava_id in por_id if strava_id not in en_strava]
     return {"altas": altas, "cambios": cambios, "bajas": bajas}
 
+MENSAJE_FALLO_SINCRONIZACION = ("No se pudo terminar la sincronización. Revisa tu conexión y "
+                                "vuelve a intentarlo.")
+
+def _mensaje_error_strava(codigo):
+    """Traduce el código de error de Strava en un mensaje que diga qué hacer."""
+    # El 400 llega del canje del token cuando el refresh token o el secreto no valen.
+    if codigo in (400, 401, 403):
+        return ("Strava no aceptó tus credenciales. Revisa las llaves de Strava en el .env o en "
+                "los Secrets de Streamlit Cloud.")
+    if codigo == 429:
+        return ("Strava pausó la sincronización por exceso de peticiones. Espera unos 15 minutos "
+                "y vuelve a intentarlo.")
+    if codigo >= 500:
+        return "Strava no está respondiendo bien ahora mismo. Vuelve a intentarlo más tarde."
+    return MENSAJE_FALLO_SINCRONIZACION
+
 def _contar(cantidad, singular, plural):
     """Escribe una cantidad con la palabra en singular o plural según corresponda."""
     return f"{cantidad} {singular if cantidad == 1 else plural}"
@@ -534,9 +558,12 @@ def sincronizar_con_strava():
                          f"{_contar(len(plan['cambios']), 'actualizada', 'actualizadas')} y "
                          f"{_contar(len(bajas), 'borrada', 'borradas')}." + aviso)
     except requests.exceptions.HTTPError as error:
-        return 0, f"Strava rechazó la petición ({error.response.status_code}). Revisa tus credenciales."
-    except Exception as error:
-        return 0, f"No se pudo sincronizar: {error}"
+        codigo = error.response.status_code
+        logger.exception("Strava respondió %s al sincronizar: %s", codigo, error.response.text)
+        return 0, _mensaje_error_strava(codigo)
+    except Exception:
+        logger.exception("No se pudo terminar la sincronización con Strava")
+        return 0, MENSAJE_FALLO_SINCRONIZACION
 
 def leer_fuentes_crudas():
     """

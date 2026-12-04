@@ -8,6 +8,7 @@ modelo.py, agente.py, data_loader.py, metricas_fc.py y ajustes.py.
 """
 
 import os
+import logging
 from datetime import date
 import pandas as pd
 import numpy as np
@@ -28,6 +29,12 @@ import ajustes
 # En la nube las llaves llegan por Streamlit Secrets; load_dotenv solo aplica en local.
 load_dotenv()
 API_KEY_CLAUDE = os.getenv("ANTHROPIC_API_KEY")
+
+# Streamlit solo configura sus propios registros, así que sin esto los errores técnicos de
+# los módulos no llegarían a la terminal. En la nube aparecen en los registros de Manage app.
+logging.basicConfig(level=logging.WARNING,
+                    format="%(asctime)s %(levelname)s %(name)s %(message)s")
+logger = logging.getLogger("app")
 
 # Paleta de las zonas de intensidad, de la más suave a la más exigente.
 COLORES_ZONA = ["#74B9FF", "#55EFC4", "#FFEAA7", "#FAB1A0", "#EE5A24"]
@@ -72,6 +79,23 @@ def etiqueta_candidata(candidata):
         partes.append(f"{candidata['distancia_km']:.2f} km")
     partes.append(backend.formatear_duracion_corta(candidata["duracion_s"]))
     return " · ".join(partes)
+
+
+def mensaje_error_agente(error):
+    """Traduce un fallo al consultar el agente en un mensaje que diga qué hacer.
+
+    Args:
+        error (Exception): Excepción capturada al preparar el contexto o al llamar a la API.
+    Returns:
+        str: Mensaje para la pantalla, sin el detalle técnico.
+    """
+    if isinstance(error, (anthropic.AuthenticationError, anthropic.PermissionDeniedError)):
+        return ("El Coach no está disponible porque la llave de Anthropic no es válida. "
+                "Revisa ANTHROPIC_API_KEY en el .env o en los Secrets.")
+    if isinstance(error, (anthropic.RateLimitError, anthropic.OverloadedError,
+                          anthropic.ServiceUnavailableError)):
+        return "El Coach está saturado en este momento. Espera un minuto y vuelve a preguntar."
+    return "El Coach no pudo responder. Revisa tu conexión y vuelve a preguntar."
 
 
 # El ttl acota cuánto puede envejecer la caché si los datos cambian desde otra
@@ -142,7 +166,7 @@ with st.sidebar:
 
     estado_hoy = st.selectbox("¿Cómo te sientes hoy?",
                               ["Normal", "Cansado", "Con dolor", "Enfermo", "En plena forma"])
-    nota_hoy = st.text_input("Nota (opcional)", placeholder="Ej: molestia en el gemelo")
+    nota_hoy = st.text_input("Nota opcional", placeholder="Por ejemplo, molestia en el gemelo")
 
     if st.button("Registrar estado de hoy", width="stretch"):
         agente.registrar_estado(estado_hoy, nota_hoy,
@@ -192,8 +216,8 @@ with tab_panel:
     c3.metric(etiqueta_dias, f"{dias_deporte if dias_deporte is not None else '—'}")
 
     acwr = diagnostico.get("acwr")
-    c4.metric("Ratio de fatiga (ACWR)", f"{acwr:.2f}" if pd.notna(acwr) else "—",
-              help="Se calcula con todos los deportes juntos: la fatiga que acumula el cuerpo es una sola.")
+    c4.metric("Ratio de fatiga ACWR", f"{acwr:.2f}" if pd.notna(acwr) else "—",
+              help="Se calcula con todos los deportes juntos, porque la fatiga que acumula el cuerpo es una sola.")
 
     if pd.isna(acwr):
         st.info("No hay carga suficiente en los últimos 28 días para calcular el ACWR.")
@@ -202,7 +226,7 @@ with tab_panel:
     elif acwr > backend.UMBRAL_OPTIMO_ALTO:
         st.warning(f"**{diagnostico['estado']}** — vas camino de la zona de riesgo. No subas más el volumen esta semana.")
     elif acwr < backend.UMBRAL_OPTIMO_BAJO:
-        st.warning(f"**{diagnostico['estado']}** — puedes subir el volumen de forma gradual (máximo 10 % por semana).")
+        st.warning(f"**{diagnostico['estado']}** — puedes subir el volumen de forma gradual, como máximo un 10 % por semana.")
     else:
         st.success(f"**{diagnostico['estado']}** — la carga está equilibrada. Mantén la progresión actual.")
 
@@ -220,9 +244,9 @@ with tab_panel:
 
     if deporte == "Todo":
         d1, d2, d3, d4, d5 = st.columns(5)
-        d3.metric("Mejor ritmo (carrera)",
+        d3.metric("Mejor ritmo en carrera",
                   f"{backend.formatear_ritmo(mejor_carrera)} min/km")
-        d4.metric("Mejor velocidad (bici)",
+        d4.metric("Mejor velocidad en bici",
                   f"{mejor_bici:.1f} km/h" if pd.notna(mejor_bici) else "—")
         col_fc = d5
     else:
@@ -303,7 +327,7 @@ with tab_panel:
 
 with tab_carga:
     st.subheader("Fatiga frente a condición física")
-    st.caption("La carga aguda (7 días) refleja la fatiga reciente; la crónica (28 días), la condición acumulada. "
+    st.caption("La carga aguda, de 7 días, refleja la fatiga reciente, y la crónica, de 28 días, la condición acumulada. "
                "El cociente entre ambas es el ACWR.")
 
     serie = backend.serie_carga_diaria(datos_completos)
@@ -594,7 +618,7 @@ with tab_pred:
                         #                "progresión típica y dar una referencia.")
 
         st.divider()
-        st.subheader("Progresión: mejor ritmo por mesociclo")
+        st.subheader("Progresión del mejor ritmo por mesociclo")
 
         # Se usan todos los bloques corridos y no solo los del entrenamiento, que descarta el
         # primer mes tras cada parón. El calendario completo hace que la línea se corte en los
@@ -752,7 +776,7 @@ with tab_pulso:
 
             if texto_pegado.strip() and serie_nueva.empty:
                 st.error("No se reconoció ninguna muestra. Cada línea debe tener un tiempo "
-                         "(HH:MM:SS o MM:SS) y un número de pulsaciones.")
+                         "como 01:05:30 o 05:30 y un número de pulsaciones.")
 
             if st.button("Guardar serie", width="stretch", disabled=serie_nueva.empty):
                 guardadas, mensaje = data_loader.guardar_fc_manual(clave, serie_nueva)
@@ -795,7 +819,7 @@ with tab_pulso:
                 v1.metric("Muestras", indicadores["muestras"])
                 v2.metric("FC media",
                           f"{indicadores['fc_media']:.0f} ppm" if indicadores["fc_media"] else "—",
-                          help="Media ponderada por tiempo: cada tramo pesa según su duración, "
+                          help="Media ponderada por tiempo. Cada tramo pesa según su duración, "
                                "no según cuántas muestras contiene.")
                 v3.metric("FC máxima", f"{indicadores['fc_maxima']:.0f} ppm")
 
@@ -841,8 +865,9 @@ with tab_pulso:
                 fig_fc.update_yaxes(range=[piso, techo])
                 st.plotly_chart(fig_fc, width="stretch")
 
-                st.caption(f"Serie {origen_vista}: {backend.formatear_duracion_corta(indicadores['duracion_s'])} "
-                           "cubiertos. Los huecos entre muestras se interpolan de forma lineal.")
+                st.caption(f"La serie {origen_vista} cubre "
+                           f"{backend.formatear_duracion_corta(indicadores['duracion_s'])}. "
+                           "Los huecos entre muestras se interpolan de forma lineal.")
 
                 st.divider()
                 st.markdown("**Reparto por zonas de intensidad**")
@@ -876,9 +901,8 @@ with tab_pulso:
 
                 z1, z2 = st.columns(2)
                 z1.metric("TRIMP de Edwards", f"{indicadores['trimp_edwards']:.0f}",
-                          help="Suma de los minutos de cada zona por su multiplicador de intensidad "
-                               "(1 a 5). Es una métrica complementaria: la columna Carga que alimenta "
-                               "el ACWR sigue usando la fórmula original para no mezclar escalas.")
+                          help="Suma de los minutos de cada zona por su multiplicador de intensidad, "
+                               "de 1 a 5.")
 
                 deriva = indicadores["deriva"]
                 if deriva["deriva_pct"] is None:
@@ -914,10 +938,10 @@ with tab_hist:
         st.dataframe(resumen, width="stretch", hide_index=True)
 
     st.divider()
-    st.subheader(f"Distribución de distancias — {deporte} ({año})")
+    st.subheader(f"Distribución de distancias — {deporte}, {año}")
 
     fig_hist = px.histogram(datos, x="Distancia_km", nbins=25,
-                            labels={"Distancia_km": "Distancia (km)"},
+                            labels={"Distancia_km": "Distancia en km"},
                             color_discrete_sequence=["#EE5A24"])
     fig_hist.update_traces(hovertemplate="Distancia: %{x:.1f} km<br>No. actividades: %{y}<extra></extra>")
     fig_hist.update_layout(height=300, margin=dict(t=10), yaxis_title="No. actividades",
@@ -954,7 +978,7 @@ with tab_agente:
     MENSAJES_VISIBLES = 6
     total_mensajes = len(st.session_state.mensajes)
 
-    ver_todo = st.checkbox(f"Ver conversación completa ({total_mensajes} mensajes)",
+    ver_todo = st.checkbox(f"Ver los {total_mensajes} mensajes de la conversación",
                            value=False, disabled=total_mensajes <= MENSAJES_VISIBLES)
 
     visibles = st.session_state.mensajes if ver_todo else st.session_state.mensajes[-MENSAJES_VISIBLES:]
@@ -968,7 +992,7 @@ with tab_agente:
     entrada_chat = st.container()
 
     if prompt := entrada_chat.chat_input(
-            "Ej: ¿Qué entreno mañana? ¿Voy bien para bajar de 50 min en 10K?"):
+            "Por ejemplo, ¿qué entreno mañana? ¿Voy bien para bajar de 50 min en 10K?"):
 
         st.session_state.mensajes.append({"role": "user", "content": prompt})
         with ventana_chat:
@@ -1039,7 +1063,8 @@ with tab_agente:
                 agente.guardar_historial(st.session_state.mensajes)
 
             except Exception as error:
-                st.error(f"No se pudo consultar al agente: {error}")
+                logger.exception("El agente no pudo responder")
+                st.error(mensaje_error_agente(error))
 
             # Panel de diagnóstico, oculto de la interfaz por ahora. Descomentar si hace falta
             # depurar por qué el agente respondió algo raro.
@@ -1070,7 +1095,7 @@ with tab_ajustes:
             st.caption("Sin fecha de nacimiento no se puede estimar la FC máxima por edad.")
         else:
             tanaka = ajustes.fc_maxima_tanaka({"fecha_nacimiento": nacimiento})
-            st.caption(f"Edad: {edad_actual} años. Tanaka estimaría {tanaka} ppm.")
+            st.caption(f"Tienes {edad_actual} años. Tanaka estimaría {tanaka} ppm.")
 
     with col_fc:
         st.markdown("**Frecuencia cardíaca**")
@@ -1085,7 +1110,7 @@ with tab_ajustes:
         # El campo numérico nunca queda vacío porque Streamlit repone el último valor
         # válido al borrarlo, así que quién manda lo decide el selector de arriba.
         valor_medido = st.number_input(
-            "FC máxima medida (ppm)", min_value=140, max_value=230,
+            "FC máxima medida en ppm", min_value=140, max_value=230,
             value=medida_guardada or config.FC_MAXIMA, step=1,
             disabled=(origen_fcmax == "Estimación por edad"),
             help="El valor más alto que hayas alcanzado de verdad y hayas comprobado.")
@@ -1093,7 +1118,7 @@ with tab_ajustes:
         fc_maxima_medida = valor_medido if origen_fcmax == "Valor medido" else None
 
         fc_reposo = st.number_input(
-            "FC en reposo (ppm)", min_value=30, max_value=100,
+            "FC en reposo en ppm", min_value=30, max_value=100,
             value=actuales["fc_reposo"], step=1,
             help="Mídela acostado antes de levantarte, varias mañanas, y usa el valor más "
                  "bajo de una semana normal. Hace falta para Karvonen.")
@@ -1158,7 +1183,7 @@ with tab_ajustes:
         retencion_diario = st.number_input(
             "Registros del diario que se conservan", min_value=7, max_value=365,
             value=int(actuales["retencion_diario"]), step=1,
-            help="Son registros, no días naturales: si anotas tres veces por semana, "
+            help="Son registros, no días naturales. Si anotas tres veces por semana, "
                  "treinta registros cubren unas diez semanas.")
 
     st.divider()
@@ -1190,7 +1215,7 @@ const padre = window.parent;
 const doc = padre.document;
 
 function cajaDeEscritura() {
-    return doc.querySelector('textarea[placeholder^="Ej:"]')
+    return doc.querySelector('textarea[placeholder^="Por ejemplo, ¿qué entreno"]')
         || doc.querySelector('[data-testid="stChatInput"]');
 }
 
