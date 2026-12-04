@@ -47,11 +47,15 @@ no los repite.
 
 1. **Etapa 1, Series de Strava.** El diseño ya está en CLAUDE.md, decidido el 04/12/2026
    y corregido el mismo día con seis ajustes de Ariel. El SQL de las dos tablas ya está
-   corrido. Falta que Ariel apruebe el plan corregido, y también que confirme que la clave
-   de Supabase en los Secrets de Streamlit Cloud empieza por `sb_secret_`. No empezar el
-   paso 1 antes. Su mejor 10 km es del 04/08/2024,
-   antes del 01/02/2026, así que las marcas viejas quedan fuera mientras no se mueva la
-   fecha de inicio.
+   corrido, y la clave de los Secrets de Streamlit Cloud empieza por `sb_secret_`. Ariel
+   aprobó el plan de cinco pasos y pidió esperar su sí al terminar cada uno.
+   - Paso 1 hecho, sin commit: `series_strava.py` con el GAP de la actividad, la
+     comprobación de las series y los datos de cada esfuerzo. Todavía nada lo importa.
+     Falta que Ariel compare el GAP por km con la app de Strava y decida dos cosas sobre
+     las pausas dentro de un esfuerzo: si la FC media las excluye y si el tiempo en
+     movimiento sale de las series, porque el de Strava repite el transcurrido.
+   - Su mejor 10 km es del 04/08/2024, antes del 01/02/2026, así que las marcas viejas
+     quedan fuera mientras no se mueva la fecha de inicio.
    Resultado de la medición, con 4 pedidos a la API más el canje del token:
    - Cada km de `splits_metric` trae `average_grade_adjusted_speed`, tanto en la carrera
      del 31/05/2026 como en el trail run del 12/09/2026. El detalle no trae un GAP de la

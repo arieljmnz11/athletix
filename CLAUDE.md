@@ -85,9 +85,12 @@ en archivos. Siete tablas:
 Las dos últimas se crearon el 04/12/2026, todavía sin código que las use. Tienen llave
 foránea hacia `actividades_sincronizadas(strava_id)` con `on delete cascade`, así que nunca
 hay que vaciar ni borrar en bloque `actividades_sincronizadas`, ni con un `truncate` desde
-el editor, porque se llevaría todos los esfuerzos. Tienen RLS activado sin políticas: la
-app se conecta con la clave secreta de Supabase, `sb_secret_`, que se salta el RLS, y la
-clave publicable no ve nada.
+el editor, porque se llevaría todos los esfuerzos.
+
+Las siete tablas tienen RLS activado y ninguna política, comprobado el 04/12/2026. La app
+se conecta con la clave secreta de Supabase, `sb_secret_`, tanto en el `.env` como en los
+Secrets de Streamlit Cloud. Esa clave se salta el RLS, y la clave publicable no ve nada.
+Si algún día la app usara otra clave, todas las tablas se leerían vacías.
 
 La sincronización pide en cada pasada la lista completa de resúmenes de Strava, nunca el
 detalle de cada actividad, así que también llega lo que subo tarde con fecha vieja.
@@ -197,8 +200,9 @@ El trabajo grande está repartido en etapas, una por vez:
      de Strava que se puede volver a pedir.
    - **Límite de Strava.** 100 pedidos cada 15 minutos y 1000 al día. Los bloques de 15
      minutos empiezan a las :00, :15, :30 y :45, y el diario se reinicia a medianoche UTC,
-     que aquí son las 19:00. El contador se lee de las cabeceras de cada respuesta de
-     Strava.
+     que aquí son las 19:00. El contador se lee de las cabeceras de las respuestas de
+     Strava. Las de las series no las traen, comprobado el 04/12/2026, así que cada
+     pedido de series se suma a mano a lo último que dijo Strava.
    - **Carga inicial.** En un script aparte, `cargar_series.py`, como `recargar_historial.py`.
      Es el único sitio que espera: antes del límite de 15 minutos espera al siguiente
      bloque, y antes del diario se detiene hasta después de las 19:00. Si se corta, sigue
