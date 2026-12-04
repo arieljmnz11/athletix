@@ -95,21 +95,57 @@ def mensaje_error_agente(error):
     if isinstance(error, (anthropic.RateLimitError, anthropic.OverloadedError,
                           anthropic.ServiceUnavailableError)):
         return "El Coach está saturado en este momento. Espera un minuto y vuelve a preguntar."
-    return "El Coach no pudo responder. Revisa tu conexión y vuelve a preguntar."
+    return "El Coach no pudo responder. Vuelve a preguntar en un rato."
+
+
+def mostrar_resultado_sincronizacion(resultado):
+    """Muestra cada texto del resultado de sincronizar con el color que le corresponde."""
+    for clave, mostrar in (("exito", st.success), ("info", st.info),
+                           ("aviso", st.warning), ("error", st.error)):
+        if resultado[clave]:
+            mostrar(resultado[clave])
+
+
+MENSAJE_SIN_ACTIVIDADES = "No se pudieron leer tus actividades. Vuelve a intentarlo en un rato."
 
 
 # El ttl acota cuánto puede envejecer la caché si los datos cambian desde otra
 # sesión; el .clear() explícito de cada escritura fuerza el refresco inmediato.
 @st.cache_data(ttl=600, show_spinner="Procesando actividades...")
-def obtener_datos(version):
-    """Carga y procesa el histórico. El parámetro 'version' invalida la caché tras sincronizar."""
-    return backend.cargar_y_procesar_datos()
+def obtener_datos(version, resumen_pulso):
+    """Carga y procesa el histórico.
+
+    Args:
+        version (int): Invalida la caché tras sincronizar.
+        resumen_pulso (pd.DataFrame): Resumen del pulso manual. Al ir en la llave de la
+            caché, un pulso que no se pudo leer no se queda guardado diez minutos.
+    Returns:
+        pd.DataFrame | None: El histórico listo para analizar, o None si no hay datos.
+    """
+    return backend.cargar_y_procesar_datos(resumen_pulso)
 
 
 if "version_datos" not in st.session_state:
     st.session_state.version_datos = 0
 
-datos_completos = obtener_datos(st.session_state.version_datos)
+# El pulso manual se lee una sola vez por recarga y de ahí salen el cálculo de carga y la
+# pestaña Pulso manual. Si falla, se sigue sin él y se avisa encima de las pestañas.
+try:
+    muestras_pulso = data_loader.leer_fc_manual()
+    pulso_leido = True
+except Exception:
+    logger.exception("No se pudo leer el pulso cargado a mano")
+    muestras_pulso = pd.DataFrame(columns=["fecha_actividad", "tiempo_s", "fc_ppm"])
+    pulso_leido = False
+resumen_manual = data_loader.resumen_fc_manual(muestras_pulso)
+
+# Una excepción no se guarda en la caché, así que la siguiente recarga vuelve a intentarlo.
+try:
+    datos_completos = obtener_datos(st.session_state.version_datos, resumen_manual)
+except Exception:
+    logger.exception("No se pudieron leer las actividades")
+    st.error(MENSAJE_SIN_ACTIVIDADES)
+    st.stop()
 
 if datos_completos is None or datos_completos.empty:
     st.error("No hay actividades disponibles. Revisa que 'actividades_strava.csv' esté en el "
@@ -118,7 +154,7 @@ if datos_completos is None or datos_completos.empty:
 
 # Los ajustes se leen una sola vez por recarga y se reparten desde aquí, para que
 # ninguna pestaña se invente su propia frecuencia cardíaca máxima.
-ajustes_usuario = ajustes.leer()
+ajustes_usuario, ajustes_leidos = ajustes.leer()
 fc_maxima_activa, origen_fcmax = ajustes.fc_maxima_efectiva(ajustes_usuario)
 
 limites_zonas = ajustes.rangos_de_zonas(ajustes_usuario)
@@ -144,19 +180,19 @@ with st.sidebar:
         # El aviso se guarda en la sesión porque la recarga que sigue a una sincronización
         # con cambios lo borraría al instante, igual que pasaba con el pulso manual.
         if st.session_state.get("aviso_sincronizacion"):
-            st.success(st.session_state.pop("aviso_sincronizacion"))
+            mostrar_resultado_sincronizacion(st.session_state.pop("aviso_sincronizacion"))
 
         if st.button("Sincronizar con Strava", width="stretch"):
             with st.spinner("Revisando todo tu historial en Strava..."):
-                cambios, mensaje = data_loader.sincronizar_con_strava()
+                resultado = data_loader.sincronizar_con_strava()
 
-            if cambios > 0:
+            if resultado["cambios"] > 0:
                 obtener_datos.clear()
                 st.session_state.version_datos += 1
-                st.session_state.aviso_sincronizacion = mensaje
+                st.session_state.aviso_sincronizacion = resultado
                 st.rerun()
             else:
-                st.info(mensaje)
+                mostrar_resultado_sincronizacion(resultado)
     else:
         st.caption("Faltan las credenciales de Strava. Añádelas al .env en local o a los "
                    "Secrets de Streamlit Cloud para activar la sincronización.")
@@ -169,9 +205,18 @@ with st.sidebar:
     nota_hoy = st.text_input("Nota opcional", placeholder="Por ejemplo, molestia en el gemelo")
 
     if st.button("Registrar estado de hoy", width="stretch"):
-        agente.registrar_estado(estado_hoy, nota_hoy,
-                                ajustes_usuario["retencion_diario"])
-        st.success("Estado registrado.")
+        if agente.registrar_estado(estado_hoy, nota_hoy, ajustes_usuario["retencion_diario"]):
+            st.success("Estado registrado.")
+        else:
+            st.error("No se pudo registrar el estado de hoy. Vuelve a intentarlo en un rato.")
+
+# Los avisos de lectura van encima de las pestañas porque cambian números de todas ellas.
+if not pulso_leido:
+    st.warning("No se pudo leer el pulso cargado a mano. La carga, el ACWR y la cobertura de "
+               "pulsómetro se calcularon sin esas series.")
+if not ajustes_leidos:
+    st.warning(f"No se pudieron leer tus ajustes. Las zonas se calcularon con los valores de "
+               f"respaldo, {config.FC_MAXIMA} ppm y porcentaje de FC máxima.")
 
 datos = datos_completos.copy()
 
@@ -682,10 +727,14 @@ with tab_pulso:
         st.success(st.session_state.pop("aviso_pulso"))
 
     # La tabla se lee una sola vez y de ella salen las dos listas, porque cada lectura
-    # extra suma medio segundo a cualquier clic en la app.
-    actividades_sync = data_loader.leer_actividades_sincronizadas()
+    # extra suma medio segundo a cualquier clic en la app. El pulso manual ya viene leído.
+    try:
+        actividades_sync = data_loader.leer_actividades_sincronizadas()
+        actividades_leidas = True
+    except Exception:
+        logger.exception("No se pudieron leer las actividades en Pulso manual")
+        actividades_sync, actividades_leidas = pd.DataFrame(), False
     pendientes = data_loader.listar_actividades_sin_fc(actividades_sync)
-    resumen_manual = data_loader.resumen_fc_manual()
     claves_con_serie = set(resumen_manual["fecha_actividad"]) if not resumen_manual.empty else set()
 
     huerfanas = data_loader.buscar_series_sin_actividad(resumen_manual, actividades_sync)
@@ -735,7 +784,9 @@ with tab_pulso:
 
         st.divider()
 
-    if pendientes.empty:
+    if not actividades_leidas:
+        st.error(MENSAJE_SIN_ACTIVIDADES)
+    elif pendientes.empty:
         st.info("Todas las actividades sincronizadas traen pulso propio de Strava. Sincroniza de nuevo "
                 "si acabas de subir una salida sin frecuencia cardíaca.")
     else:
@@ -753,7 +804,7 @@ with tab_pulso:
                    f"**{fc_maxima_activa} ppm** {ajustes.ORIGEN_FCMAX[origen_fcmax]}. "
                    f"Se cambia en Ajustes.")
 
-        existente = data_loader.leer_fc_manual(clave)
+        existente = muestras_pulso[muestras_pulso["fecha_actividad"] == clave].reset_index(drop=True)
 
         col_entrada, col_vista = st.columns([1, 1])
 
@@ -960,17 +1011,29 @@ with tab_hist:
 with tab_agente:
     st.subheader("🤖 Coach AI")
 
-    if "mensajes" not in st.session_state:
-        st.session_state.mensajes = agente.cargar_historial()
+    # Si la memoria no se pudo leer, esta sesión no guarda nada para no dejar incompleta la
+    # conversación anterior. Mientras no haya mensajes nuevos, cada recarga lo reintenta.
+    if "mensajes" not in st.session_state or (
+            not st.session_state.memoria_leida and not st.session_state.mensajes):
+        historial = agente.cargar_historial()
+        st.session_state.memoria_leida = historial is not None
+        st.session_state.mensajes = historial or []
 
     cabecera, boton = st.columns([4, 1])
     cabecera.caption("El agente recibe tus indicadores, la predicción del modelo y tu diario de estado.")
 
     if boton.button("🗑️ Borrar memoria", width="stretch"):
-        agente.borrar_historial()
-        st.session_state.mensajes = []
-        st.session_state.pop("huella_actividades", None)
-        st.rerun()
+        if agente.borrar_historial():
+            st.session_state.mensajes = []
+            # Con la memoria vacía ya no hay conversación anterior que proteger.
+            st.session_state.memoria_leida = True
+            st.session_state.pop("huella_actividades", None)
+            st.rerun()
+        st.error("No se pudo borrar la memoria del Coach. Vuelve a intentarlo en un rato.")
+
+    if not st.session_state.memoria_leida:
+        st.warning("No se pudo leer la conversación guardada. Puedes seguir preguntando, pero esta "
+                   "conversación no se guardará para no borrar la anterior.")
 
     # La conversación se confina a un contenedor de altura fija con desplazamiento propio,
     # para que el historial no alargue la página. Por defecto solo se muestran los últimos
@@ -1041,8 +1104,9 @@ with tab_agente:
                 kpis_cuerpo = backend.calcular_kpis(datos_completos)
                 volumen = {dias: backend.volumen_por_deporte(datos_completos, dias) for dias in (7, 28)}
 
+                diario = agente.cargar_diario()
                 contexto = agente.construir_contexto(
-                    kpis_cuerpo, diagnostico, prediccion_ctx, agente.cargar_diario(),
+                    kpis_cuerpo, diagnostico, prediccion_ctx, diario or [],
                     actividades_recientes=recientes, cambios=cambios, volumen=volumen,
                 )
 
@@ -1060,7 +1124,12 @@ with tab_agente:
                         st.markdown(texto)
 
                 st.session_state.mensajes.append({"role": "assistant", "content": texto})
-                agente.guardar_historial(st.session_state.mensajes)
+                if st.session_state.memoria_leida and not agente.agregar_al_historial(
+                        [{"role": "user", "content": prompt}, st.session_state.mensajes[-1]]):
+                    st.error("No se pudo guardar esta conversación en la memoria del Coach. Sigue en "
+                             "pantalla, pero no estará la próxima vez que abras la app.")
+                if diario is None:
+                    st.warning("No se pudo leer tu diario de estado, así que el Coach respondió sin él.")
 
             except Exception as error:
                 logger.exception("El agente no pudo responder")
@@ -1079,6 +1148,11 @@ with tab_ajustes:
 
     if st.session_state.pop("ajustes_guardados", False):
         st.success("Ajustes guardados.")
+
+    # Con el formulario lleno de valores de respaldo, guardar borraría los ajustes reales.
+    if not ajustes_leidos:
+        st.warning("No se pudieron leer tus ajustes, así que el formulario muestra los valores de "
+                   "respaldo. Guardar ajustes está desactivado para no reemplazar los tuyos.")
 
     actuales = ajustes_usuario
     col_perfil, col_fc = st.columns(2)
@@ -1188,7 +1262,7 @@ with tab_ajustes:
 
     st.divider()
 
-    if st.button("Guardar ajustes", type="primary", width="stretch"):
+    if st.button("Guardar ajustes", type="primary", width="stretch", disabled=not ajustes_leidos):
         if ajustes.guardar({
             "fecha_nacimiento": nacimiento,
             "fc_maxima_medida": int(fc_maxima_medida) if fc_maxima_medida else None,
@@ -1204,7 +1278,8 @@ with tab_ajustes:
             st.session_state.ajustes_guardados = True
             st.rerun()
         else:
-            st.error("No se pudieron guardar. Revisa la conexión con la base de datos.")
+            st.error("No se pudieron guardar los ajustes. Vuelve a intentarlo en un rato, los valores "
+                     "que pusiste siguen en el formulario.")
 
 # Streamlit no ofrece un modo oficial de desplazar la vista al abrir una pestaña, así que
 # se inyecta un script mínimo. No se busca la pestaña, cuya estructura interna cambia

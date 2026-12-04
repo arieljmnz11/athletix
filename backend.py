@@ -167,14 +167,15 @@ def _calcular_carga(df):
 
     return df                                                                      # Devuelve el DataFrame con la carga
 
-def cargar_y_procesar_datos():
+def cargar_y_procesar_datos(resumen_pulso=None):
     """
     Orquesta la carga completa: adquiere las fuentes, normaliza, limpia, calcula
     variables derivadas y ordena temporalmente.
 
-    Devuelve un DataFrame listo para analizar, o None si no hay datos.
+    Devuelve un DataFrame listo para analizar, o None si no hay datos. 'resumen_pulso'
+    es el resumen del pulso manual ya leído por la aplicación, o None para leerlo aquí.
     """
-    crudo = data_loader.leer_fuentes_crudas()                                      # Une CSV histórico y sincronización API
+    crudo = data_loader.leer_fuentes_crudas(resumen_pulso)                         # Une CSV histórico y sincronización API
     if crudo is None or crudo.empty:                                               # Si no existe ninguna fuente de datos
         return None                                                                # Señaliza la ausencia al frontend
 

@@ -14,6 +14,22 @@ no los repite.
   - Los textos de la interfaz quedaron sin dos puntos ni paréntesis, salvo las excepciones
     del punto 3. El script que baja la vista al chat ahora busca la caja por "Por ejemplo,
     ¿qué entreno", porque antes la buscaba por "Ej:".
+  - Ningún fallo de Supabase pasa ya en silencio. Las lecturas que fallan dan un aviso
+    amarillo y los guardados que fallan uno rojo. Los mensajes no adivinan la causa y
+    dicen "Vuelve a intentarlo en un rato". En la sincronización, los fallos salen en
+    rojo, las dos protecciones contra borrados en amarillo y "Sin cambios" en azul.
+  - Tres riesgos de perder datos, cerrados:
+    - Si no se leen los ajustes, Guardar ajustes se desactiva para no pisarlos con el
+      respaldo.
+    - Si no se lee la memoria del Coach, esa sesión no guarda nada.
+    - La memoria ya no se borra y reescribe entera, solo se le añade cada intercambio con
+      `agente.agregar_al_historial`.
+  - El pulso manual se lee una sola vez por recarga en `app.py` y llega al cálculo por
+    `cargar_y_procesar_datos(resumen_pulso)`. Los scripts siguen llamándola sin argumento
+    y obtienen lo mismo. Una lectura fallida ya no se queda diez minutos en la caché, ni
+    del pulso ni de los ajustes.
+  - `sincronizar_con_strava` devuelve un diccionario con un texto por color, `exito`,
+    `info`, `aviso` y `error`, más el número de `cambios`.
 - Tanda de arreglos de octubre: verificador por marcas reales, gráfico de progresión,
   contexto del agente con volumen por deporte y margen como rango, `guardar_ajustes`
   con upsert.
@@ -29,9 +45,7 @@ no los repite.
 
 ## 2. Pendiente, en orden de prioridad
 
-1. **Decidir los tres fallos silenciosos del punto 4.** Ariel los está consultando en el
-   chat de decisiones.
-2. **Etapa 1, Series de Strava.** Ariel decide el diseño aparte, no empezarla sin él. Al
+1. **Etapa 1, Series de Strava.** Ariel decide el diseño aparte, no empezarla sin él. Al
    diseñarla, tener en cuenta que si los mejores esfuerzos también se traen solo de las
    carreras recientes, el verificador no los tendrá para las marcas viejas. Hoy su mejor
    marca en 10 km es del 04/08/2024.
@@ -50,19 +64,22 @@ no los repite.
     nombres como claves de columna en unos 20 sitios de `backend.py` y `modelo.py`, así
     que se revisan en la etapa 4 de limpieza.
 - La ayuda del TRIMP ya no explica que no alimenta la columna Carga. Ariel quitó esa frase.
+- Los mensajes de fallo no adivinan la causa, porque puede fallar Supabase y no la conexión.
+  Dicen qué falló y "Vuelve a intentarlo en un rato". La excepción son los códigos de
+  Strava y de Anthropic que sí indican la causa, como credenciales o exceso de peticiones.
+- Colores de los avisos:
+  - rojo para un guardado que falla, o cuando no se puede mostrar nada;
+  - amarillo para una lectura que falla y cambia lo que se ve o lo que responde el Coach,
+    y para las protecciones que evitan borrar;
+  - azul para lo informativo, como "Sin cambios";
+  - verde para el éxito.
+  En todos los casos el detalle técnico va a la terminal, o a los registros de Manage app.
 
 ## 4. Problemas conocidos sin resolver
 
-- **Tres fallos silenciosos, pendientes de decisión:**
-  - El diario de estado dice "Estado registrado." aunque la escritura falle, porque
-    `agente.registrar_estado` descarta el error. La propuesta es avisar del fallo y mandar
-    el detalle a la terminal.
-  - `guardar_historial`, `borrar_historial`, `guardar_ajustes`, `leer_ajustes` y
-    `leer_fc_manual` descartan el error sin dejar rastro. Si falla la lectura del pulso
-    manual, la carga se calcula sin él y nadie se entera. La propuesta es dejar el
-    detalle en la terminal sin cambiar la pantalla.
-  - Los fallos de la sincronización salen en azul con `st.info`, igual que "Sin cambios".
-    La propuesta es mostrarlos en rojo.
+- **Coach sin saldo.** Si se acaba el saldo de la cuenta de Anthropic, el Coach dice "El
+  Coach no pudo responder. Vuelve a preguntar en un rato.", que no da la causa. Se podría
+  detectar ese caso y dar un mensaje propio. Ariel aún no lo ha decidido.
 - **`fc_maxima` con picos imposibles.** Cuatro actividades traen de Strava una FC máxima
   de 200 a 204, por encima de los 199 medidos, probablemente del sensor. Las fechas son
   22/02, 31/03 y 30/04/2026 y 01/06/2023. Athletix no usa esa columna para las zonas, así

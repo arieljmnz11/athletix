@@ -249,11 +249,13 @@ def guardar_fc_manual(fecha_actividad, serie):
         return len(registros), f"Se guardaron {len(registros)} muestras de pulso."
     except Exception:
         logger.exception("No se pudo guardar la serie de pulso de %s", fecha_actividad)
-        return 0, ("No se pudo guardar la serie. Revisa tu conexión y vuelve a pulsar Guardar serie, "
-                   "el texto pegado sigue en el cuadro.")
+        return 0, "No se pudo guardar la serie. Vuelve a intentarlo en un rato, el texto pegado sigue en el cuadro."
 
 def leer_fc_manual(fecha_actividad=None):
     """Recupera las muestras de pulso cargadas a mano, de una actividad o de todas.
+
+    Si la tabla no responde deja pasar el error, para que quien llama avise de que los
+    números se calcularon sin el pulso manual en vez de darlo por vacío.
 
     Args:
         fecha_actividad (str | None): Clave de la actividad, o None para leerlas todas.
@@ -262,12 +264,9 @@ def leer_fc_manual(fecha_actividad=None):
             cronológicamente dentro de cada actividad.
     """
     columnas_vacias = ["fecha_actividad", "tiempo_s", "fc_ppm"]
-    try:
-        filtro = "fecha_actividad" if fecha_actividad is not None else None
-        filas = _leer_tabla_paginada(TABLA_FC, "id, fecha_actividad, tiempo_s, fc_ppm",
-                                     filtro, fecha_actividad)
-    except Exception:
-        return pd.DataFrame(columns=columnas_vacias)
+    filtro = "fecha_actividad" if fecha_actividad is not None else None
+    filas = _leer_tabla_paginada(TABLA_FC, "id, fecha_actividad, tiempo_s, fc_ppm",
+                                 filtro, fecha_actividad)
     if not filas:
         return pd.DataFrame(columns=columnas_vacias)
 
@@ -292,13 +291,20 @@ def borrar_fc_manual(fecha_actividad):
         return borradas, f"Se eliminaron {borradas} muestras de {config.fecha_hora_corta(fecha_actividad)}."
     except Exception:
         logger.exception("No se pudo borrar la serie de pulso de %s", fecha_actividad)
-        return 0, "No se pudo borrar la serie y sigue guardada. Revisa tu conexión y vuelve a intentarlo."
+        return 0, "No se pudo borrar la serie y sigue guardada. Vuelve a intentarlo en un rato."
 
-def resumen_fc_manual():
-    """Devuelve FC media ponderada, FC máxima, muestras y duración por actividad con serie cargada."""
+def resumen_fc_manual(muestras=None):
+    """Resume por actividad la FC media ponderada, la FC máxima, las muestras y la duración.
+
+    Args:
+        muestras (pd.DataFrame | None): Salida de leer_fc_manual, o None para leerla aquí.
+    Returns:
+        pd.DataFrame: Una fila por actividad con serie cargada.
+    """
     columnas_vacias = ["fecha_actividad", "fc_media_manual", "fc_maxima_manual",
                        "muestras", "duracion_s"]
-    muestras = leer_fc_manual()
+    if muestras is None:
+        muestras = leer_fc_manual()
     if muestras.empty:
         return pd.DataFrame(columns=columnas_vacias)
     filas = []
@@ -400,7 +406,7 @@ def reasignar_fc_manual(clave_vieja, clave_nueva):
         return movidas, f"Se movieron {movidas} muestras de pulso a la actividad elegida."
     except Exception:
         logger.exception("No se pudo mover la serie de pulso de %s a %s", clave_vieja, clave_nueva)
-        return 0, "No se pudo mover la serie y sigue donde estaba. Revisa tu conexión y vuelve a intentarlo."
+        return 0, "No se pudo mover la serie y sigue donde estaba. Vuelve a intentarlo en un rato."
 
 def listar_actividades_sin_fc(datos=None):
     """Lista las actividades sincronizadas sin pulso, para saber dónde cargar la serie.
@@ -423,17 +429,17 @@ def listar_actividades_sin_fc(datos=None):
 def leer_ajustes():
     """Lee la fila única de ajustes personales.
 
+    Si la tabla no responde deja pasar el error, porque un fallo no es lo mismo que una
+    tabla vacía y la aplicación tiene que avisar de que está usando el respaldo.
+
     Returns:
-        dict | None: Los ajustes guardados, o None si la tabla no responde o está vacía.
+        dict | None: Los ajustes guardados, o None si la tabla está vacía.
     """
-    try:
-        respuesta = (_cliente_supabase()
-                     .table(TABLA_AJUSTES)
-                     .select("*")
-                     .eq("id", 1)
-                     .execute())
-    except Exception:
-        return None
+    respuesta = (_cliente_supabase()
+                 .table(TABLA_AJUSTES)
+                 .select("*")
+                 .eq("id", 1)
+                 .execute())
     return respuesta.data[0] if respuesta.data else None
 
 def guardar_ajustes(valores):
@@ -454,6 +460,7 @@ def guardar_ajustes(valores):
         _cliente_supabase().table(TABLA_AJUSTES).upsert(datos, on_conflict="id").execute()
         return True
     except Exception:
+        logger.exception("No se pudieron guardar los ajustes")
         return False
     
 def _mismo_registro(nuevo, guardado):
@@ -486,8 +493,7 @@ def _planificar_sincronizacion(registros, guardadas):
     bajas = [strava_id for strava_id in por_id if strava_id not in en_strava]
     return {"altas": altas, "cambios": cambios, "bajas": bajas}
 
-MENSAJE_FALLO_SINCRONIZACION = ("No se pudo terminar la sincronización. Revisa tu conexión y "
-                                "vuelve a intentarlo.")
+MENSAJE_FALLO_SINCRONIZACION = "No se pudo terminar la sincronización. Vuelve a intentarlo en un rato."
 
 def _mensaje_error_strava(codigo):
     """Traduce el código de error de Strava en un mensaje que diga qué hacer."""
@@ -506,22 +512,28 @@ def _contar(cantidad, singular, plural):
     """Escribe una cantidad con la palabra en singular o plural según corresponda."""
     return f"{cantidad} {singular if cantidad == 1 else plural}"
 
+def _resultado(cambios=0, exito="", info="", aviso="", error=""):
+    """Agrupa el resultado de una sincronización con un texto por cada color de aviso."""
+    return {"cambios": cambios, "exito": exito, "info": info, "aviso": aviso, "error": error}
+
 def sincronizar_con_strava():
     """
     Revisa el historial completo de Strava y deja la tabla igual que allí: añade lo
     nuevo, actualiza lo que cambió y borra lo que ya no existe. Solo pide la lista de
     resúmenes, un pedido por cada 200 actividades, nunca el detalle de cada una. El
     pulso manual vive en otra tabla sin llave foránea y no se toca nunca.
-    Devuelve una tupla (numero_de_cambios, mensaje_de_estado).
+    Devuelve un diccionario con el número de cambios y un texto por color de aviso,
+    vacío si no aplica. Las protecciones que impiden borrar van en 'aviso' y no en
+    'error', porque no son un fallo.
     """
     if not credenciales_strava_disponibles():
-        return 0, "Faltan credenciales de Strava en el archivo .env."
+        return _resultado(error="Faltan credenciales de Strava en el archivo .env.")
     try:
         token = _obtener_access_token()
         crudas, completa = _descargar_actividades(token)
         nuevas = _json_a_formato_csv(crudas)
         if nuevas.empty:
-            return 0, "Strava no devolvió ninguna actividad, así que no se cambió nada."
+            return _resultado(aviso="Strava no devolvió ninguna actividad, así que no se cambió nada.")
 
         # Una actividad subida durante la descarga desplaza las páginas y puede llegar dos
         # veces, y Postgres rechaza un lote que repita la clave del upsert.
@@ -540,10 +552,10 @@ def sincronizar_con_strava():
         # Un fallo de Strava que devolviera una lista corta no debe poder vaciar la tabla.
         bajas, aviso = plan["bajas"], ""
         if bajas and not completa:
-            aviso = " No se borró nada porque la descarga no llegó hasta la última página."
+            aviso = "No se borró nada porque la descarga no llegó hasta la última página."
             bajas = []
         elif len(bajas) > max(PROPORCION_MAXIMA_BORRADO * len(guardadas), MINIMO_BORRADO_PERMITIDO):
-            aviso = (f" Hay {len(bajas)} actividades guardadas que ya no aparecen en Strava, "
+            aviso = (f"Hay {len(bajas)} actividades guardadas que ya no aparecen en Strava, "
                      "demasiadas de golpe para borrarlas solas. Revisa tu cuenta de Strava.")
             bajas = []
         for inicio in range(0, len(bajas), TAMANO_LOTE_BORRADO):
@@ -553,22 +565,30 @@ def sincronizar_con_strava():
 
         cambios = len(escribir) + len(bajas)
         if not cambios:
-            return 0, ("No se cambió nada." + aviso) if aviso else "Sin cambios. Ya estás al día."
-        return cambios, (f"Sincronizado con Strava. {_contar(len(plan['altas']), 'nueva', 'nuevas')}, "
-                         f"{_contar(len(plan['cambios']), 'actualizada', 'actualizadas')} y "
-                         f"{_contar(len(bajas), 'borrada', 'borradas')}." + aviso)
+            if aviso:
+                return _resultado(aviso="No se cambió nada. " + aviso)
+            return _resultado(info="Sin cambios. Ya estás al día.")
+        return _resultado(
+            cambios,
+            exito=(f"Sincronizado con Strava. {_contar(len(plan['altas']), 'nueva', 'nuevas')}, "
+                   f"{_contar(len(plan['cambios']), 'actualizada', 'actualizadas')} y "
+                   f"{_contar(len(bajas), 'borrada', 'borradas')}."),
+            aviso=aviso,
+        )
     except requests.exceptions.HTTPError as error:
         codigo = error.response.status_code
         logger.exception("Strava respondió %s al sincronizar: %s", codigo, error.response.text)
-        return 0, _mensaje_error_strava(codigo)
+        return _resultado(error=_mensaje_error_strava(codigo))
     except Exception:
         logger.exception("No se pudo terminar la sincronización con Strava")
-        return 0, MENSAJE_FALLO_SINCRONIZACION
+        return _resultado(error=MENSAJE_FALLO_SINCRONIZACION)
 
-def leer_fuentes_crudas():
+def leer_fuentes_crudas(resumen_pulso=None):
     """
     Une el CSV histórico (local, en el repo) con las actividades sincronizadas
     (Supabase). Devuelve un único DataFrame crudo, o None si no hay ninguna fuente.
+    'resumen_pulso' es la salida de resumen_fc_manual ya leída por la aplicación; si
+    no llega, se lee aquí y un fallo solo deja el pulso manual fuera del cálculo.
     """
     # El export histórico trae 103 columnas y la sincronización solo 8. Recortando
     # ambas fuentes al mismo esquema se evita generar columnas vacías al unirlas.
@@ -605,8 +625,17 @@ def leer_fuentes_crudas():
         if columna not in unido.columns:
             unido[columna] = pd.NA
 
+    # Los scripts de consola no pasan el resumen, y para ellos basta con dejar el fallo en la
+    # terminal y seguir sin el pulso manual, como antes.
+    resumen = resumen_pulso
+    if resumen is None:
+        try:
+            resumen = resumen_fc_manual()
+        except Exception:
+            logger.exception("No se pudo leer el pulso cargado a mano, se calcula sin él")
+            resumen = pd.DataFrame()
+
     # La FC manual solo rellena huecos: si Strava trajo pulso propio, ese dato manda.
-    resumen = resumen_fc_manual()
     if not resumen.empty:
         mapa_media = dict(zip(resumen["fecha_actividad"], resumen["fc_media_manual"]))
         aporte = unido["Fecha de la actividad"].astype(str).map(mapa_media)

@@ -3,6 +3,7 @@
 Los ajustes viven en Supabase y no en session_state porque session_state se
 reinicia cada vez que se abre la aplicación.
 """
+import logging
 from datetime import date
 
 import streamlit as st
@@ -10,6 +11,8 @@ import streamlit as st
 import config
 import data_loader
 import metricas_fc
+
+logger = logging.getLogger(__name__)
 
 # Valores de respaldo. Solo entran en juego si la base de datos no responde, para
 # que la aplicación siga en pie en lugar de caerse por un fallo de red.
@@ -51,10 +54,25 @@ def completar(guardados):
     return ajustes
 
 
+# Un fallo de lectura lanza una excepción y la caché no la guarda, así que la siguiente
+# recarga vuelve a intentarlo en vez de quedarse diez minutos con el respaldo.
 @st.cache_data(ttl=600)
+def _leer_guardados():
+    """Lee la fila de ajustes de Supabase."""
+    return data_loader.leer_ajustes()
+
 def leer():
-    """Devuelve los ajustes vigentes, completados con los valores de respaldo."""
-    return completar(data_loader.leer_ajustes())
+    """Devuelve los ajustes vigentes, completados con el respaldo, y si se pudieron leer.
+
+    Returns:
+        tuple[dict, bool]: Los ajustes y False si la base de datos no respondió y todo
+            viene del respaldo.
+    """
+    try:
+        return completar(_leer_guardados()), True
+    except Exception:
+        logger.exception("No se pudieron leer los ajustes, se usan los de respaldo")
+        return completar(None), False
 
 def guardar(valores):
     """Escribe los ajustes y descarta la caché para que la aplicación los vea al instante.
@@ -69,7 +87,7 @@ def guardar(valores):
         datos["fecha_nacimiento"] = datos["fecha_nacimiento"].isoformat()
 
     if data_loader.guardar_ajustes(datos):
-        leer.clear()
+        _leer_guardados.clear()
         return True
     return False
 

@@ -9,10 +9,13 @@ Gestiona la capa conversacional del sistema:
   reales y no opere como un chatbot aislado.
 """
 import os                                     # Acceso a variables de entorno
+import logging
 from datetime import datetime, timedelta
 import config
 import pandas as pd                           # Para la comprobación de valores nulos
 from supabase import create_client, Client    # Cliente de la base de datos en la nube
+
+logger = logging.getLogger(__name__)
 
 MAX_MENSAJES = 20            # Ventana de historial enviada al modelo
 MAX_ENTRADAS_DIARIO = 7      # Últimos días de estado que se inyectan al agente
@@ -31,46 +34,78 @@ def _cliente_supabase():
 # Persistencia del historial de chat en Supabase, solamente que se guarda el rol y el contenido de cada mensaje, no la fecha ni otros metadatos.
 
 def cargar_historial():
-    """Recupera desde Supabase el historial de chat de sesiones anteriores."""
+    """Recupera desde Supabase el historial de chat de sesiones anteriores.
+
+    Returns:
+        list[dict] | None: Los mensajes guardados, o None si la tabla no respondió.
+            None no es lo mismo que una memoria vacía, porque guardar encima de una
+            lectura fallida dejaría la conversación anterior incompleta.
+    """
     try:
         respuesta = _cliente_supabase().table("historial_chat").select("rol, contenido").order("id").execute()
         return [{"role": f["rol"], "content": f["contenido"]} for f in respuesta.data]
     except Exception:
-        return []
+        logger.exception("No se pudo leer la memoria del Coach")
+        return None
 
-def guardar_historial(mensajes):
-    """Persiste el historial de chat en Supabase tras cada intercambio (sobrescribe todo, igual que antes)."""
+def agregar_al_historial(mensajes):
+    """Añade los mensajes nuevos al final del historial guardado en Supabase.
+
+    Args:
+        mensajes (list[dict]): Solo los mensajes del último intercambio.
+    Returns:
+        bool: True si la escritura llegó a la base de datos.
+    """
+    # Antes se borraba todo y se reescribía, y un fallo a mitad dejaba la memoria vacía.
+    # Como el historial solo crece hasta que se borra entero, añadir da el mismo resultado.
     try:
-        cliente = _cliente_supabase()
-        cliente.table("historial_chat").delete().neq("id", 0).execute()  # Borra lo anterior (id siempre > 0)
-        if mensajes:
-            registros = [{"rol": m["role"], "contenido": m["content"]} for m in mensajes]
-            cliente.table("historial_chat").insert(registros).execute()
+        registros = [{"rol": m["role"], "contenido": m["content"]} for m in mensajes]
+        _cliente_supabase().table("historial_chat").insert(registros).execute()
+        return True
     except Exception:
-        pass
+        logger.exception("No se pudo guardar la conversación en la memoria del Coach")
+        return False
 
 def borrar_historial():
-    """Elimina la memoria conversacional almacenada."""
+    """Elimina la memoria conversacional almacenada.
+
+    Returns:
+        bool: True si el borrado llegó a la base de datos.
+    """
     try:
         _cliente_supabase().table("historial_chat").delete().neq("id", 0).execute()
+        return True
     except Exception:
-        pass
+        logger.exception("No se pudo borrar la memoria del Coach")
+        return False
 
 # Esta función gestiona el diario de estado físico que el deportista puede declarar, de modo que el agente pueda priorizarlo sobre los indicadores calculados automáticamente.
 
 def cargar_diario():
-    """Recupera desde Supabase el diario de estado físico registrado por el deportista."""
+    """Recupera desde Supabase el diario de estado físico registrado por el deportista.
+
+    Returns:
+        list[dict] | None: Los registros del diario, o None si la tabla no respondió.
+    """
     try:
         respuesta = _cliente_supabase().table("diario_estado").select("fecha, estado, nota").order("fecha").execute()
         return [{"fecha": f["fecha"], "estado": f["estado"], "nota": f.get("nota") or ""} for f in respuesta.data]
     except Exception:
-        return []
+        logger.exception("No se pudo leer el diario de estado")
+        return None
 
 def registrar_estado(estado, nota="", retencion=None):
-    """
-    Añade o actualiza el estado físico del día en el diario. Este dato se inyecta
-    después como hecho estructurado, en lugar de confiar en que el modelo lo
-    deduzca del historial conversacional.
+    """Añade o actualiza el estado físico del día en el diario.
+
+    Este dato se inyecta después como hecho estructurado, en lugar de confiar en que
+    el modelo lo deduzca del historial conversacional.
+
+    Args:
+        estado (str): Estado elegido en la barra lateral.
+        nota (str): Comentario opcional.
+        retencion (int | None): Registros que se conservan, o None para el valor por defecto.
+    Returns:
+        bool: True si el estado de hoy quedó guardado.
     """
     hoy = config.hoy().isoformat()
 
@@ -80,6 +115,13 @@ def registrar_estado(estado, nota="", retencion=None):
         cliente.table("diario_estado").upsert(
             {"fecha": hoy, "estado": estado, "nota": nota}, on_conflict="fecha"
         ).execute()
+    except Exception:
+        logger.exception("No se pudo registrar el estado de hoy")
+        return False
+
+    # La limpieza va aparte porque si falla el estado de hoy ya está guardado y no hay
+    # que avisar de un fallo que no le afecta.
+    try:
         # Se conserva un número de registros, no de días naturales: si se anota tres
         # veces por semana, treinta registros cubren unas diez semanas.
         respuesta = cliente.table("diario_estado").select("fecha").order("fecha", desc=True).execute()
@@ -87,8 +129,8 @@ def registrar_estado(estado, nota="", retencion=None):
         if fechas_a_borrar:
             cliente.table("diario_estado").delete().in_("fecha", fechas_a_borrar).execute()
     except Exception:
-        pass
-    return cargar_diario()
+        logger.exception("No se pudieron borrar los registros viejos del diario")
+    return True
 
 def _lineas_volumen(dias, volumen):
     """Escribe el volumen de una ventana con el total en horas y los km por deporte.
