@@ -20,11 +20,9 @@ no los repite.
 
 ## 2. Pendiente, en orden de prioridad
 
-1. **Decidir la contradicción en la etapa 1 de CLAUDE.md.** Dice que solo se traen series
-   de carreras recientes, pero también que de las series sale la potencia en ciclismo,
-   que necesitaría series de bici. Ariel no ha decidido si quitar la parte de ciclismo.
-2. **Decidir si se arreglan los tres mensajes de error de Pulso manual**, ver el punto 4.
-3. **Etapa 1, Series de Strava.** Ariel decide el diseño aparte, no empezarla sin él. Al
+1. **Arreglar los tres mensajes de error de Pulso manual y los textos con dos puntos o
+   paréntesis**, ver el punto 4. Decidido, falta que Ariel apruebe la redacción.
+2. **Etapa 1, Series de Strava.** Ariel decide el diseño aparte, no empezarla sin él. Al
    diseñarla, tener en cuenta que si los mejores esfuerzos también se traen solo de las
    carreras recientes, el verificador no los tendrá para las marcas viejas. Hoy su mejor
    marca en 10 km es del 04/08/2024.

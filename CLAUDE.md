@@ -148,7 +148,7 @@ El trabajo grande está repartido en etapas, una por vez:
    la API, sin guardarlas. Salen de la API de Strava y no de la descarga de datos de la
    cuenta, y solo se traen las de las carreras recientes. El diseño de esta etapa lo decido
    aparte. De ahí sale el Grade Adjusted Pace real, que es lo que falta para que el modelo
-   entienda la montaña, más la estimación de potencia en ciclismo.
+   entienda la montaña.
    Traer también los mejores esfuerzos de la API, el 1 km, el 5 km y el 10 km más rápidos
    dentro de cada salida. Hoy el modelo y las marcas solo ven el ritmo medio de la
    actividad entera y se quedan cortos: en octubre de 2026 Athletix predecía 6:03 en 10 km,
@@ -162,5 +162,11 @@ El trabajo grande está repartido en etapas, una por vez:
 4. **Limpieza.** Modularizar `app.py` en una carpeta `vistas/` con un archivo por pestaña,
    y migrar los comentarios de todos los módulos al estilo de arriba. Las dos cosas tocan
    todos los archivos, así que se hacen juntas.
+
+## Aparcado
+
+- **Potencia estimada en ciclismo.** Decidido el 16/11/2026. Mi meta es de trail y en MTB
+  sin potenciómetro la estimación es poco fiable. Si se retoma, el peso se lee de mi perfil
+  de Strava.
 
 Ver ESTADO.md para el trabajo pendiente.
