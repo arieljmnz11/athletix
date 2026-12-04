@@ -63,7 +63,7 @@ en cualquiera de los dos crearía un import circular.
 ## Persistencia
 
 PostgreSQL en Supabase. El disco de Streamlit Community Cloud es efímero, nada se guarda
-en archivos. Cinco tablas:
+en archivos. Siete tablas:
 
 - `actividades_sincronizadas`, espejo de Strava con el histórico completo desde el 09/10/2020.
   Clave única `strava_id`. `fecha_actividad` es texto y no es única, porque dos actividades
@@ -72,9 +72,22 @@ en archivos. Cinco tablas:
 - `fc_manual`, una fila por muestra de pulso, única por `fecha_actividad` y `tiempo_s`. No
   tiene llave foránea hacia las actividades. Siempre se lee ordenada por tiempo dentro de
   cada actividad, nunca por id de inserción.
-- `historial_chat`, memoria del agente.
+- `historial_chat`, memoria del agente. Solo se le añaden mensajes, nunca se reescribe
+  entera.
 - `diario_estado`, estado físico diario, `fecha` como clave primaria.
 - `ajustes`, fila única con `check (id = 1)`.
+- `estado_series`, una fila por carrera procesada en la etapa 1, con `strava_id` como clave
+  primaria. Guarda el estado, `ok` o `sin_series`, el GAP en min/km, la distancia y el
+  tiempo transcurrido con que se procesó, la versión del cálculo y la fecha del proceso.
+  Un fallo pasajero de Strava no deja fila.
+- `mejores_esfuerzos`, una fila por esfuerzo, única por `strava_id` y `nombre`.
+
+Las dos últimas se crearon el 04/12/2026, todavía sin código que las use. Tienen llave
+foránea hacia `actividades_sincronizadas(strava_id)` con `on delete cascade`, así que nunca
+hay que vaciar ni borrar en bloque `actividades_sincronizadas`, ni con un `truncate` desde
+el editor, porque se llevaría todos los esfuerzos. Tienen RLS activado sin políticas: la
+app se conecta con la clave secreta de Supabase, `sb_secret_`, que se salta el RLS, y la
+clave publicable no ve nada.
 
 La sincronización pide en cada pasada la lista completa de resúmenes de Strava, nunca el
 detalle de cada actividad, así que también llega lo que subo tarde con fecha vieja.
@@ -144,16 +157,61 @@ dame el SQL y lo corro, no intentes aplicarlo desde aquí.
 
 El trabajo grande está repartido en etapas, una por vez:
 
-1. **Series de Strava.** Traer las series de pulso, pendiente y altitud bajo demanda desde
-   la API, sin guardarlas. Salen de la API de Strava y no de la descarga de datos de la
-   cuenta, y solo se traen las de las carreras recientes. El diseño de esta etapa lo decido
-   aparte. De ahí sale el Grade Adjusted Pace real, que es lo que falta para que el modelo
-   entienda la montaña.
-   Traer también los mejores esfuerzos de la API, el 1 km, el 5 km y el 10 km más rápidos
-   dentro de cada salida. Hoy el modelo y las marcas solo ven el ritmo medio de la
+1. **Series de Strava.** Hoy el modelo y las marcas solo ven el ritmo medio de la
    actividad entera y se quedan cortos: en octubre de 2026 Athletix predecía 6:03 en 10 km,
    Strava 4:57, y mi mejor marca real era 5:29. Hasta tener el GAP, el verificador no
    sirve para metas de trail, porque compararía una meta de montaña contra marcas en llano.
+   Diseño decidido el 04/12/2026:
+   - **Origen.** API de Strava, solo carreras y trail runs desde el 01/02/2026. Esa fecha
+     es un valor en `config.py`, y la carga solo pide lo que falta, así que si la muevo
+     hacia atrás solo se trae lo más viejo.
+   - **Mejores esfuerzos.** Se guardan los de cada carrera, con su tiempo transcurrido, su
+     tiempo en movimiento y dónde empiezan y terminan dentro de la salida, en índices de
+     la serie y en metros. Para cada esfuerzo se guarda también cuánto sube, cuánto baja
+     y la FC media del tramo, sacados de las series durante la carga. Sin pulsómetro, la
+     FC queda vacía, y el pulso manual no se usa para esto. Hace falta porque las bajadas
+     se cuelan: en mi trail run del 16/02/2025 Strava marca un 1 km a 4:10 que es el
+     primer km y baja 25 m, y en el del 12/09/2026 el mejor 1 km también es el primero.
+   - **GAP.** Sale del GAP por km de `splits_metric`. La medición del 04/12/2026 confirmó
+     que cada km lo trae y coincide con la app de Strava. El GAP de la actividad es la
+     distancia total dividida para la suma de lo que tardaría cada km a su GAP, así que el
+     último km pesa según su distancia real. Si algún km no trae GAP, el de la actividad
+     queda vacío en vez de inventarlo. Se guarda un solo número por actividad.
+   - **Series.** No se guardan. Los gráficos punto por punto se piden a Strava al abrirlos
+     y la app los recuerda unas horas.
+   - **Llano y mejor marca.** Qué esfuerzo cuenta como llano y cuál es el mejor se decide
+     al leer lo guardado, no al guardar. Ese límite lo decido después.
+   - **Tablas.** `mejores_esfuerzos`, con una fila por esfuerzo, y `estado_series`, con
+     una fila por carrera procesada. Se describen en Persistencia.
+   - **Detectar cambios.** La distancia y el tiempo transcurrido de `estado_series` se
+     copian de la fila de `actividades_sincronizadas`, la misma fuente con la que después
+     se comparan, y se comparan con una tolerancia de 1 m y 1 s. Si no, una diferencia
+     mínima haría reprocesar las mismas carreras en cada sincronización.
+   - **Reprocesar.** Por un recorte, un cambio de versión o un reintento. Primero se piden
+     los datos a Strava, después se borran todos los esfuerzos y la fila de estado de esa
+     carrera, y al final se escriben de nuevo, con la fila de estado al último. Actualizar
+     sin borrar dejaría esfuerzos viejos, como un 10 km que ya no existe tras un recorte.
+     Si algo falla a mitad, la carrera queda sin fila de estado y se reintenta.
+   - **Borrado en cadena.** Si la sincronización borra una actividad, sus esfuerzos y su
+     fila de estado se borran solos. Es al revés que `fc_manual`, porque esto es una copia
+     de Strava que se puede volver a pedir.
+   - **Límite de Strava.** 100 pedidos cada 15 minutos y 1000 al día. Los bloques de 15
+     minutos empiezan a las :00, :15, :30 y :45, y el diario se reinicia a medianoche UTC,
+     que aquí son las 19:00. El contador se lee de las cabeceras de cada respuesta de
+     Strava.
+   - **Carga inicial.** En un script aparte, `cargar_series.py`, como `recargar_historial.py`.
+     Es el único sitio que espera: antes del límite de 15 minutos espera al siguiente
+     bloque, y antes del diario se detiene hasta después de las 19:00. Si se corta, sigue
+     donde quedó. Si no hay nada pendiente, termina sin hacer ni un pedido a Strava.
+   - **Mantenimiento.** Al final de cada sincronización se procesan las carreras sin fila
+     de estado, unas 20 como mucho por vez. La app nunca espera: si se acerca al límite,
+     se detiene, deja lo demás para la próxima sincronización y lo dice en la barra
+     lateral. Si una carrera cambió de distancia o de tiempo, se vuelve a procesar. Si
+     cambió a otro deporte, se borran sus esfuerzos y su fila de estado. Si Strava falla
+     un momento, se reintenta en la siguiente sincronización. Si no tiene series, se marca
+     y no se vuelve a pedir. Si falla una escritura en Supabase, el lote se detiene para no
+     gastar más pedidos.
+   - **Coach AI.** No recibe nada nuevo en esta etapa.
 2. **Objetivos.** Tabla de objetivos de carrera con fecha, distancia, desnivel y tiempo
    meta. Disciplina principal, fuerza y disponibilidad en Ajustes. Que el agente y el
    predictor usen el objetivo activo.

@@ -45,10 +45,21 @@ no los repite.
 
 ## 2. Pendiente, en orden de prioridad
 
-1. **Etapa 1, Series de Strava.** Ariel decide el diseño aparte, no empezarla sin él. Al
-   diseñarla, tener en cuenta que si los mejores esfuerzos también se traen solo de las
-   carreras recientes, el verificador no los tendrá para las marcas viejas. Hoy su mejor
-   marca en 10 km es del 04/08/2024.
+1. **Etapa 1, Series de Strava.** El diseño ya está en CLAUDE.md, decidido el 04/12/2026
+   y corregido el mismo día con seis ajustes de Ariel. El SQL de las dos tablas ya está
+   corrido. Falta que Ariel apruebe el plan corregido, y también que confirme que la clave
+   de Supabase en los Secrets de Streamlit Cloud empieza por `sb_secret_`. No empezar el
+   paso 1 antes. Su mejor 10 km es del 04/08/2024,
+   antes del 01/02/2026, así que las marcas viejas quedan fuera mientras no se mueva la
+   fecha de inicio.
+   Resultado de la medición, con 4 pedidos a la API más el canje del token:
+   - Cada km de `splits_metric` trae `average_grade_adjusted_speed`, tanto en la carrera
+     del 31/05/2026 como en el trail run del 12/09/2026. El detalle no trae un GAP de la
+     actividad entera, así que hay que calcularlo a partir de los km.
+   - Los mejores esfuerzos van de 400 m hasta la distancia de la salida, y todos traen
+     `start_index` y `end_index`.
+   - Desde el 01/02/2026 hay 120 carreras, 90 Run y 30 TrailRun. Nueve son manuales y son
+     las únicas sin mapa. Ninguna es en cinta.
 
 ## 3. Decisiones que no están en CLAUDE.md
 
@@ -57,6 +68,9 @@ no los repite.
   Ariel: "Repite la pregunta ¿Qué ritmo me estimas para un 10 km?. La respuesta debería
   llevar el tiempo, el ritmo y el margen dentro de la frase, sin paréntesis."
 - Ariel hace los commits. Claude solo da el Summary y la Description.
+- Ariel casi siempre usa la app publicada, así que cada paso de **Qué probar** tiene que
+  funcionar ahí, o decir que es solo en local. Apagar el Wi-Fi en la app publicada corta el
+  navegador del servidor y no prueba nada de la app.
 - Excepciones a la regla de dos puntos y paréntesis, aprobadas el 04/12/2026:
   - los tiempos y ritmos como 5:09 min/km o 01:05:30;
   - los recuadros de los gráficos al pasar el ratón, del tipo "FC: 150 ppm";
