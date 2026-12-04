@@ -162,3 +162,5 @@ El trabajo grande está repartido en etapas, una por vez:
 4. **Limpieza.** Modularizar `app.py` en una carpeta `vistas/` con un archivo por pestaña,
    y migrar los comentarios de todos los módulos al estilo de arriba. Las dos cosas tocan
    todos los archivos, así que se hacen juntas.
+
+Ver ESTADO.md para el trabajo pendiente.
