@@ -1,6 +1,6 @@
 # Estado del trabajo
 
-Actualizado el 04/12/2026, ya en la laptop nueva. Complementa a CLAUDE.md y al README,
+Actualizado el 05/12/2026, en la laptop nueva. Complementa a CLAUDE.md y al README,
 no los repite.
 
 ## 1. Qué se hizo, todo terminado y commiteado
@@ -51,12 +51,16 @@ no los repite.
    aprobó el plan de cinco pasos y pidió esperar su sí al terminar cada uno.
    - Paso 1 aprobado el 05/12/2026. Ariel comparó el GAP por km con el RAP de la app de
      Strava y cuadra. Las pausas quedaron como dice CLAUDE.md.
-   - Paso 2 hecho el 05/12/2026, sin commit. `series_strava.py` ya tiene el contador del
-     límite, la lista de pendientes, el proceso de cada carrera y el lote, que nunca
-     espera. `config.INICIO_SERIES` guarda el 01/02/2026. Pasó 44 pruebas con Strava y
-     Supabase falsos, y la prueba real con el trail del 12/09/2026, que se escribió, se
-     leyó igual y se borró, con 2 pedidos. Las tablas nuevas siguen vacías y en la base
-     real hay 120 carreras pendientes. Falta el sí de Ariel para el paso 3.
+   - Paso 2 aprobado y commiteado el 05/12/2026. `series_strava.py` ya tiene el contador
+     del límite, la lista de pendientes, el proceso de cada carrera y el lote, que nunca
+     espera. `config.INICIO_SERIES` guarda el 01/02/2026.
+   - Paso 3 escrito el 05/12/2026, sin commit y sin ejecutar. `cargar_series.py` espera al
+     siguiente bloque o a las 19:00, no repite en la misma ejecución una carrera que
+     falló, y conserva el resumen si se corta con Ctrl+C. `procesar_pendientes` ganó
+     `omitir`, `resumen` y `progreso`, y cada fallida trae su motivo. Pasó 28 pruebas con
+     Strava, Supabase y reloj falsos, y las 44 del paso 2 siguen bien. En la base real hay
+     121 carreras pendientes y las tablas nuevas siguen vacías. Falta que Ariel lo ejecute
+     y revisar juntos el resumen, sobre todo las carreras que no cuadren.
    - Su mejor 10 km es del 04/08/2024, antes del 01/02/2026, así que las marcas viejas
      quedan fuera mientras no se mueva la fecha de inicio.
    Resultado de la medición, con 4 pedidos a la API más el canje del token:
@@ -68,12 +72,11 @@ no los repite.
    - Desde el 01/02/2026 hay 120 carreras, 90 Run y 30 TrailRun. Nueve son manuales y son
      las únicas sin mapa. Ninguna es en cinta.
 
-2. **Pestaña Pulso manual oculta.** Hecho el 05/12/2026, sin commit. Sale solo si se
-   activa el interruptor de Ajustes. Antes de usarlo Ariel tiene que correr en Supabase
-   `alter table ajustes add column mostrar_pulso_manual boolean not null default false;`,
-   porque sin esa columna Guardar ajustes falla. Mientras esté oculta, una serie que se
-   quede sin actividad no se ve en ningún lado. Se puede añadir un aviso que salga solo
-   en ese caso, si Ariel lo pide.
+2. **Aviso de series de pulso sin actividad.** La pestaña Pulso manual quedó oculta salvo
+   que se active en Ajustes, commiteado el 05/12/2026, con la columna
+   `mostrar_pulso_manual` ya creada en Supabase. Mientras esté oculta, una serie que se
+   quede sin actividad no se ve en ningún lado. Ariel aprobó un aviso amarillo que salga
+   solo si hay alguna, después de sincronizar, y pidió ver el texto antes de programarlo.
 
 ## 3. Decisiones que no están en CLAUDE.md
 

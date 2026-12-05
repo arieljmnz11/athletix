@@ -57,6 +57,7 @@ mostrarse, se comenta con `#` en vez de borrarlo.
 | `config.py` | Zona horaria y utilidades de fecha |
 | `comparar_modelos.py` | Script de consola, documenta y recalcula por qué se eligió el modelo |
 | `recargar_historial.py` | Hace lo mismo que el botón de sincronizar, pero desde la consola |
+| `cargar_series.py` | Carga inicial del GAP y los mejores esfuerzos, el único que espera al límite de Strava |
 
 `metricas_fc.py` existe aparte porque lo necesitan `data_loader` y `backend`, y alojarlo
 en cualquiera de los dos crearía un import circular.
@@ -220,7 +221,11 @@ El trabajo grande está repartido en etapas, una por vez:
    - **Carga inicial.** En un script aparte, `cargar_series.py`, como `recargar_historial.py`.
      Es el único sitio que espera: antes del límite de 15 minutos espera al siguiente
      bloque, y antes del diario se detiene hasta después de las 19:00. Si se corta, sigue
-     donde quedó. Si no hay nada pendiente, termina sin hacer ni un pedido a Strava.
+     donde quedó. Si no hay nada pendiente, termina sin hacer ni un pedido a Strava. Una
+     carrera que falla no se vuelve a pedir en la misma ejecución. El resumen lista las
+     carreras sin series, las de algún km sin GAP, las de subida distinta y las que siguen
+     pendientes con su motivo. Si alguna no cuadra nunca con sus esfuerzos, Ariel decide
+     qué hacer con ella, porque cada sincronización la volvería a pedir con 2 pedidos.
    - **Mantenimiento.** Al final de cada sincronización se procesan las carreras sin fila
      de estado, unas 20 como mucho por vez. La app nunca espera: si se acerca al límite,
      se detiene, deja lo demás para la próxima sincronización y lo dice en la barra

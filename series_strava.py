@@ -413,7 +413,14 @@ def _revisar(actividad, detalle, series, resumen):
                                            "calculada_m": round(propia, 1), "strava_m": de_strava})
 
 
-def procesar_pendientes(maximo=None, contador=None):
+def resumen_vacio():
+    """Devuelve el resumen de un lote antes de procesar ninguna carrera."""
+    return {"procesadas": 0, "sin_series": 0, "quitadas": 0, "pendientes": 0, "pedidos": 0,
+            "parada": None, "km_sin_gap": [], "subida_distinta": [], "fallidas": [],
+            "carreras_sin_series": []}
+
+
+def procesar_pendientes(maximo=None, contador=None, omitir=(), resumen=None, progreso=None):
     """Procesa las carreras pendientes hasta acabar, llegar al máximo o acercarse al límite.
 
     Nunca espera. Si se acerca al límite de Strava, se detiene y deja el resto para la
@@ -422,16 +429,22 @@ def procesar_pendientes(maximo=None, contador=None):
     Args:
         maximo (int | None): Carreras que se piden como mucho, o None para todas.
         contador (ContadorStrava | None): Para seguir la cuenta de un lote anterior.
+        omitir (set[int]): strava_id que no se piden esta vez, como los que ya fallaron.
+        resumen (dict | None): Resumen de un lote anterior para seguir sumando en él. Así
+            un script que se corta a mitad conserva lo que alcanzó a hacer.
+        progreso (callable | None): Se llama con la fila de cada carrera intentada y cómo
+            quedó, 'ok', 'sin_series' o 'fallida'.
     Returns:
         dict: Cuántas quedaron 'procesadas', 'sin_series', 'quitadas' y 'pendientes',
             'pedidos' a Strava, 'parada' con el motivo si se detuvo antes de acabar,
             que puede ser 'bloque', 'dia', 'exceso', 'strava' o 'supabase', y las listas
-            'km_sin_gap', 'subida_distinta' y 'fallidas' para revisar.
+            'km_sin_gap', 'subida_distinta', 'fallidas' y 'carreras_sin_series' para
+            revisar. Cada fallida trae su 'motivo', 'no_cuadra' o 'no_existe'.
     """
     contador = contador or ContadorStrava()
     pedidos_antes = contador.pedidos
-    resumen = {"procesadas": 0, "sin_series": 0, "quitadas": 0, "pendientes": 0, "pedidos": 0,
-               "parada": None, "km_sin_gap": [], "subida_distinta": [], "fallidas": []}
+    resumen = resumen if resumen is not None else resumen_vacio()
+    resumen["parada"] = None
     try:
         pendientes = leer_pendientes()
         for strava_id in pendientes["quitar"]:
@@ -442,21 +455,27 @@ def procesar_pendientes(maximo=None, contador=None):
         resumen["parada"] = "supabase"
         return resumen
 
-    cola, token, hechas = pendientes["procesar"], None, 0
+    cola, token, hechas, intentadas = pendientes["procesar"], None, 0, 0
     for actividad in cola:
-        if maximo is not None and hechas + len(resumen["fallidas"]) >= maximo:
+        strava_id = int(actividad["strava_id"])
+        if strava_id in omitir:
+            continue
+        if maximo is not None and intentadas >= maximo:
             break
         resumen["parada"] = contador.falta_cupo(PEDIDOS_POR_CARRERA)
         if resumen["parada"]:
             break
 
-        strava_id = int(actividad["strava_id"])
+        carrera = {"fecha": str(actividad["fecha_actividad"]), "strava_id": strava_id}
         try:
             token = token or data_loader._obtener_access_token()
+            intentadas += 1
             detalle, series = _descargar(strava_id, token, contador)
         except SeriesIncompletas:
             logger.exception("Se deja pendiente la carrera %s", strava_id)
-            resumen["fallidas"].append({"fecha": str(actividad["fecha_actividad"]), "strava_id": strava_id})
+            resumen["fallidas"].append({**carrera, "motivo": "no_cuadra"})
+            if progreso:
+                progreso(actividad, "fallida")
             continue
         except requests.HTTPError as error:
             codigo = error.response.status_code if error.response is not None else None
@@ -464,7 +483,9 @@ def procesar_pendientes(maximo=None, contador=None):
             # Una actividad borrada en Strava da 404 hasta que la sincronización la quite,
             # así que se salta sin detener a las demás.
             if codigo == 404:
-                resumen["fallidas"].append({"fecha": str(actividad["fecha_actividad"]), "strava_id": strava_id})
+                resumen["fallidas"].append({**carrera, "motivo": "no_existe"})
+                if progreso:
+                    progreso(actividad, "fallida")
                 continue
             # Un exceso de pedidos nunca marca la carrera como sin series, queda pendiente.
             resumen["parada"] = "exceso" if codigo == 429 else "strava"
@@ -487,7 +508,11 @@ def procesar_pendientes(maximo=None, contador=None):
         resumen["procesadas" if series else "sin_series"] += 1
         if series:
             _revisar(actividad, detalle, series, resumen)
+        else:
+            resumen["carreras_sin_series"].append({**carrera, "manual": bool(detalle.get("manual"))})
+        if progreso:
+            progreso(actividad, "ok" if series else "sin_series")
 
     resumen["pendientes"] = len(cola) - hechas
-    resumen["pedidos"] = contador.pedidos - pedidos_antes
+    resumen["pedidos"] += contador.pedidos - pedidos_antes
     return resumen
