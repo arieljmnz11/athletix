@@ -49,11 +49,14 @@ no los repite.
    y corregido el mismo día con seis ajustes de Ariel. El SQL de las dos tablas ya está
    corrido, y la clave de los Secrets de Streamlit Cloud empieza por `sb_secret_`. Ariel
    aprobó el plan de cinco pasos y pidió esperar su sí al terminar cada uno.
-   - Paso 1 hecho, sin commit: `series_strava.py` con el GAP de la actividad, la
-     comprobación de las series y los datos de cada esfuerzo. Todavía nada lo importa.
-     Falta que Ariel compare el GAP por km con la app de Strava y decida dos cosas sobre
-     las pausas dentro de un esfuerzo: si la FC media las excluye y si el tiempo en
-     movimiento sale de las series, porque el de Strava repite el transcurrido.
+   - Paso 1 aprobado el 05/12/2026. Ariel comparó el GAP por km con el RAP de la app de
+     Strava y cuadra. Las pausas quedaron como dice CLAUDE.md.
+   - Paso 2 hecho el 05/12/2026, sin commit. `series_strava.py` ya tiene el contador del
+     límite, la lista de pendientes, el proceso de cada carrera y el lote, que nunca
+     espera. `config.INICIO_SERIES` guarda el 01/02/2026. Pasó 44 pruebas con Strava y
+     Supabase falsos, y la prueba real con el trail del 12/09/2026, que se escribió, se
+     leyó igual y se borró, con 2 pedidos. Las tablas nuevas siguen vacías y en la base
+     real hay 120 carreras pendientes. Falta el sí de Ariel para el paso 3.
    - Su mejor 10 km es del 04/08/2024, antes del 01/02/2026, así que las marcas viejas
      quedan fuera mientras no se mueva la fecha de inicio.
    Resultado de la medición, con 4 pedidos a la API más el canje del token:
@@ -64,6 +67,13 @@ no los repite.
      `start_index` y `end_index`.
    - Desde el 01/02/2026 hay 120 carreras, 90 Run y 30 TrailRun. Nueve son manuales y son
      las únicas sin mapa. Ninguna es en cinta.
+
+2. **Pestaña Pulso manual oculta.** Hecho el 05/12/2026, sin commit. Sale solo si se
+   activa el interruptor de Ajustes. Antes de usarlo Ariel tiene que correr en Supabase
+   `alter table ajustes add column mostrar_pulso_manual boolean not null default false;`,
+   porque sin esa columna Guardar ajustes falla. Mientras esté oculta, una serie que se
+   quede sin actividad no se ve en ningún lado. Se puede añadir un aviso que salga solo
+   en ese caso, si Ariel lo pide.
 
 ## 3. Decisiones que no están en CLAUDE.md
 

@@ -142,6 +142,7 @@ create table ajustes (
   periodo_defecto text not null default 'Todo el histórico',
   actividades_agente smallint not null default 20,
   retencion_diario smallint not null default 30,
+  mostrar_pulso_manual boolean not null default false,
   actualizado_en timestamptz not null default now()
 );
 

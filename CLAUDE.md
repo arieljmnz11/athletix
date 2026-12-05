@@ -46,7 +46,8 @@ mostrarse, se comenta con `#` en vez de borrarlo.
 
 | Módulo | Responsabilidad |
 |---|---|
-| `app.py` | Interfaz Streamlit, siete pestañas incluidas Ajustes y Coach AI |
+| `app.py` | Interfaz Streamlit, siete pestañas incluidas Ajustes y Coach AI. Pulso manual solo sale si se activa en Ajustes |
+| `series_strava.py` | GAP y mejores esfuerzos de cada carrera, con su propio contador del límite de Strava |
 | `backend.py` | Limpieza, carga de entrenamiento, ACWR, agregaciones, formateadores |
 | `modelo.py` | Regresión por mesociclos, validación LOO, Riegel, verificador de viabilidad |
 | `agente.py` | Contexto del LLM, detección de cambios entre mensajes, persistencia |
@@ -82,7 +83,8 @@ en archivos. Siete tablas:
   Un fallo pasajero de Strava no deja fila.
 - `mejores_esfuerzos`, una fila por esfuerzo, única por `strava_id` y `nombre`.
 
-Las dos últimas se crearon el 04/12/2026, todavía sin código que las use. Tienen llave
+Las dos últimas se crearon el 04/12/2026. Solo las escribe `series_strava.py`, y hasta la
+carga inicial del paso 3 de la etapa 1 siguen vacías. Tienen llave
 foránea hacia `actividades_sincronizadas(strava_id)` con `on delete cascade`, así que nunca
 hay que vaciar ni borrar en bloque `actividades_sincronizadas`, ni con un `truncate` desde
 el editor, porque se llevaría todos los esfuerzos.
@@ -116,7 +118,9 @@ dame el SQL y lo corro, no intentes aplicarlo desde aquí.
   un archivo Strava le da un id nuevo pero conserva la hora. Nunca se borra solo, ni por
   código ni por una regla en cadena de la base de datos, porque es la única copia que
   existe. Si una serie se queda sin actividad, la pestaña Pulso manual la lista y solo se
-  mueve o se borra con confirmación.
+  mueve o se borra con confirmación. Desde el 05/12/2026 esa pestaña está oculta salvo que
+  la active en Ajustes, porque casi no la uso. Oculta o no, las series guardadas siguen
+  contando en la carga.
 - Las tres carreras de 100 m del 26/10/2023 son reales, de un intercolegial, y se quedan.
 - El TRIMP de Edwards no alimenta la columna `Carga`, para no mezclar escalas en el ACWR,
   y se calcula siempre sobre porcentaje de FC máxima, nunca sobre Karvonen.
@@ -175,6 +179,16 @@ El trabajo grande está repartido en etapas, una por vez:
      FC queda vacía, y el pulso manual no se usa para esto. Hace falta porque las bajadas
      se cuelan: en mi trail run del 16/02/2025 Strava marca un 1 km a 4:10 que es el
      primer km y baja 25 m, y en el del 12/09/2026 el mejor 1 km también es el primero.
+   - **Pausas dentro de un esfuerzo.** `tiempo_movimiento_s` de `mejores_esfuerzos` sale
+     de las series y no de Strava, porque Strava copia ahí el tiempo transcurrido aunque
+     el esfuerzo tenga una pausa. La FC media tampoco cuenta los tramos parados, así que
+     no rellena con una recta los minutos en que el reloj no grabó. Los dos usan la marca
+     de movimiento de Strava. Decidido el 04/12/2026 con el 10 km del trail del 12/09/2026,
+     que tiene una pausa de 7 minutos: 4204 s en movimiento frente a 4736 transcurridos, y
+     173,4 ppm frente a 169,0 si se contara la pausa.
+   - **Suavizado de la altitud.** Media móvil de 80 m antes de sumar subidas y bajadas,
+     ajustada con dos salidas. El resumen de la carga inicial lista las carreras donde la
+     subida calculada se aleja del desnivel de Strava más de un 10 % y más de 10 m.
    - **GAP.** Sale del GAP por km de `splits_metric`. La medición del 04/12/2026 confirmó
      que cada km lo trae y coincide con la app de Strava. El GAP de la actividad es la
      distancia total dividida para la suma de lo que tardaría cada km a su GAP, así que el

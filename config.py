@@ -6,7 +6,7 @@ respaldo y el manejo de la fecha: tanto el backend como el agente deben razonar
 sobre el día del atleta, y no sobre el del servidor donde corre la aplicación.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 # FC máxima medida con pulsómetro. La aplicación prioriza la guardada en Ajustes, luego
@@ -17,6 +17,10 @@ FC_MAXIMA = 199
 # medianoche de Ecuador el servidor ya está en el día siguiente y las ventanas móviles
 # de 7 y 28 días se desplazan un día. En local nunca se reproduce.
 ZONA_HORARIA = ZoneInfo("America/Guayaquil")
+
+# Primera fecha de las carreras cuyas series se piden a Strava. Si se mueve hacia atrás,
+# la carga solo trae lo que falta, porque lo ya procesado tiene su fila en estado_series.
+INICIO_SERIES = date(2026, 2, 1)
 
 DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",

@@ -245,10 +245,15 @@ dias_deporte = backend.dias_sin_entrenar(base_deporte)
 kpis = backend.calcular_kpis(datos)
 kpis_hoy = backend.calcular_kpis(base_deporte)
 
-tab_panel, tab_carga, tab_pred, tab_pulso, tab_hist, tab_agente, tab_ajustes = st.tabs(
-    ["📊 Panel", "🔥 Carga y Fatiga", "🎯 Predicción y Plan", "❤️ Pulso manual",
-     "📚 Histórico", "🤖 Coach AI", "⚙️ Ajustes"]
-)
+# Pulso manual sale solo si se activa en Ajustes. Oculta o no, las series ya guardadas
+# siguen entrando en la carga, que se calculó más arriba.
+mostrar_pulso = bool(ajustes_usuario["mostrar_pulso_manual"])
+pestañas = st.tabs(["📊 Panel", "🔥 Carga y Fatiga", "🎯 Predicción y Plan"]
+                   + (["❤️ Pulso manual"] if mostrar_pulso else [])
+                   + ["📚 Histórico", "🤖 Coach AI", "⚙️ Ajustes"])
+tab_panel, tab_carga, tab_pred = pestañas[:3]
+tab_hist, tab_agente, tab_ajustes = pestañas[-3:]
+tab_pulso = pestañas[3] if mostrar_pulso else None
 
 with tab_panel:
     st.subheader(f"Estado actual — {deporte}")
@@ -306,9 +311,11 @@ with tab_panel:
     col_fc.metric("Cobertura de pulsómetro", f"{kpis.get('cobertura_fc', 0):.0f} %")
 
     if kpis.get("cobertura_fc", 100) < 70:
-        st.caption("ℹ️ Parte del histórico no tiene frecuencia cardíaca. La carga de esas sesiones se estima "
-                   "a partir de la duración en lugar de imputar pulsaciones inexistentes. Puedes completar "
-                   "sesiones concretas desde la pestaña «Pulso manual».")
+        nota_cobertura = ("ℹ️ Parte del histórico no tiene frecuencia cardíaca. La carga de esas sesiones se "
+                          "estima a partir de la duración en lugar de imputar pulsaciones inexistentes.")
+        if mostrar_pulso:
+            nota_cobertura += " Puedes completar sesiones concretas desde la pestaña «Pulso manual»."
+        st.caption(nota_cobertura)
 
     st.divider()
     st.subheader("Volumen semanal")
@@ -716,7 +723,10 @@ with tab_pred:
                    "tres bloques seguidos para que se vea hacia dónde vas sin el zigzag de cada mes. "
                    "La línea se corta en los meses en los que no hubo ninguna carrera válida.")
 
-with tab_pulso:
+# Va en una función para poder saltarla entera cuando la pestaña está oculta, sin
+# cambiar la sangría de todo el bloque.
+def pestaña_pulso_manual():
+    """Dibuja la pestaña para pegar y revisar el pulso cargado a mano."""
     st.subheader("Pulso cargado a mano")
     st.caption("Cuando el reloj registra la frecuencia cardíaca pero no la envía a Strava, la serie se puede "
                "pegar aquí.")
@@ -980,6 +990,10 @@ with tab_pulso:
         tabla["FC máxima"] = tabla["fc_maxima_manual"].round(0)
         st.dataframe(tabla[["Actividad", "FC media", "FC máxima"]],
                      width="stretch", hide_index=True)
+
+if tab_pulso is not None:
+    with tab_pulso:
+        pestaña_pulso_manual()
 
 with tab_hist:
     st.subheader("Resumen por deporte")
@@ -1261,6 +1275,13 @@ with tab_ajustes:
                  "treinta registros cubren unas diez semanas.")
 
     st.divider()
+    st.markdown("**Pestañas**")
+    mostrar_pulso_nuevo = st.toggle(
+        "Mostrar la pestaña Pulso manual", value=bool(actuales["mostrar_pulso_manual"]),
+        help="Sirve para pegar la serie de pulso cuando el reloj no la envía a Strava. "
+             "Aunque esté oculta, las series que ya guardaste siguen contando en la carga.")
+
+    st.divider()
 
     if st.button("Guardar ajustes", type="primary", width="stretch", disabled=not ajustes_leidos):
         if ajustes.guardar({
@@ -1272,6 +1293,7 @@ with tab_ajustes:
             "periodo_defecto": periodo_defecto,
             "actividades_agente": int(actividades_agente),
             "retencion_diario": int(retencion_diario),
+            "mostrar_pulso_manual": bool(mostrar_pulso_nuevo),
         }):
             # Se recarga la página entera para que la barra lateral y las demás pestañas
             # recojan los valores nuevos ya mismo, y no en la siguiente interacción.

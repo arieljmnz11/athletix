@@ -25,6 +25,7 @@ RESPALDO = {
     "periodo_defecto": "Todo el histórico",
     "actividades_agente": 20,
     "retencion_diario": 30,
+    "mostrar_pulso_manual": False,
 }
 
 # Se centraliza aquí porque el origen de la FC máxima se muestra en dos pantallas y

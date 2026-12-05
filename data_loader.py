@@ -151,7 +151,7 @@ def _df_a_registros_sync(df):
         for registro in registros
     ]
 
-def _leer_tabla_paginada(tabla, columnas, columna_filtro=None, valor_filtro=None):
+def _leer_tabla_paginada(tabla, columnas, columna_filtro=None, valor_filtro=None, orden="id"):
     """Descarga una tabla completa sorteando el tope de 1000 filas por petición de la API.
 
     Args:
@@ -159,6 +159,7 @@ def _leer_tabla_paginada(tabla, columnas, columna_filtro=None, valor_filtro=None
         columnas (str): Lista de columnas en formato de la API.
         columna_filtro (str | None): Columna sobre la que filtrar, si aplica.
         valor_filtro: Valor exacto que debe tomar esa columna.
+        orden (str): Columna única que fija el orden de las páginas, para las tablas sin id.
     Returns:
         list[dict]: Todas las filas encontradas.
     """
@@ -168,7 +169,7 @@ def _leer_tabla_paginada(tabla, columnas, columna_filtro=None, valor_filtro=None
         consulta = _cliente_supabase().table(tabla).select(columnas)
         if columna_filtro is not None:
             consulta = consulta.eq(columna_filtro, valor_filtro)
-        lote = consulta.order("id").range(desde, desde + TAMANO_PAGINA - 1).execute().data
+        lote = consulta.order(orden).range(desde, desde + TAMANO_PAGINA - 1).execute().data
         if not lote:
             break
         filas.extend(lote)
